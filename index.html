@@ -2420,11 +2420,20 @@ function renderDashboard(){
    Kirim via WA adalah cara paling praktis untuk "menjangkau" warga meski app-nya
    sedang tidak dibuka. */
 const PENGUMUMAN_READ_KEY = 'rt-app-pengumuman-read';
+// PENTING: status "sudah dibaca" dipisah PER AKUN yang sedang login (bukan cuma
+// per HP), memakai role + userId sebagai bagian dari kuncinya. Tanpa ini, kalau
+// di HP/browser yang sama ada pengurus & warga bergantian login (mis. saat
+// testing), status "sudah dibaca" milik satu akun akan ikut kebawa ke akun lain
+// di HP yang sama, sehingga badge notifikasi warga tidak pernah muncul padahal
+// warga itu belum pernah membuka pengumumannya sendiri.
+function pengumumanReadKey(){
+  return PENGUMUMAN_READ_KEY + ':' + (CURRENT_ROLE||'guest') + ':' + (CURRENT_USER_ID||'utama');
+}
 function loadPengumumanRead(){
-  try{ return JSON.parse(localStorage.getItem(PENGUMUMAN_READ_KEY)) || []; }
+  try{ return JSON.parse(localStorage.getItem(pengumumanReadKey())) || []; }
   catch(e){ return []; }
 }
-function savePengumumanRead(ids){ localStorage.setItem(PENGUMUMAN_READ_KEY, JSON.stringify(ids)); }
+function savePengumumanRead(ids){ localStorage.setItem(pengumumanReadKey(), JSON.stringify(ids)); }
 function isPengumumanRead(id){ return loadPengumumanRead().includes(id); }
 function markPengumumanRead(id){
   const ids = loadPengumumanRead();
