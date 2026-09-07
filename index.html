@@ -220,6 +220,26 @@
   .anggota-item .n{font-weight:600; font-size:14px;}
   .anggota-item .k{font-size:12px; color:var(--ink-soft);}
 
+  /* Lonceng notifikasi pengumuman */
+  .bell-wrap{position:relative;}
+  .notif-dot{
+    position:absolute; top:-2px; right:-2px; min-width:16px; height:16px; padding:0 3px;
+    border-radius:99px; background:var(--warn); color:#fff; font-size:10px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; border:2px solid var(--bg);
+  }
+  .notif-dot.hidden{display:none;}
+  .announce-banner{
+    background:linear-gradient(135deg,var(--gold-tint),var(--paper)); border:1px solid var(--gold);
+    border-radius:var(--radius); padding:14px 16px; margin-bottom:16px; cursor:pointer;
+    display:flex; align-items:flex-start; gap:10px;
+  }
+  .announce-banner .picon{font-size:22px; flex-shrink:0; line-height:1;}
+  .announce-banner .eyebrow{font-size:11px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:#8A5F10; margin-bottom:2px;}
+  .announce-banner .judul{font-weight:700; font-size:14.5px; color:var(--ink); margin-bottom:2px;}
+  .announce-banner .isi{font-size:12.5px; color:var(--ink-soft); overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;}
+  .pengumuman-card{background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px; margin-bottom:10px; box-shadow:var(--shadow);}
+  .pengumuman-card.belum-dibaca{border-left:4px solid var(--gold);}
+
   .toast{
     position:fixed; left:50%; bottom:110px; transform:translateX(-50%); z-index:80;
     background:var(--ink); color:#fff; padding:12px 18px; border-radius:12px; font-size:13.5px;
@@ -301,6 +321,10 @@
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
+        <button class="icon-btn bell-wrap" id="btn-pengumuman" onclick="openPengumumanList()" aria-label="Pengumuman">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1C2B22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+          <span class="notif-dot hidden" id="pengumuman-badge">0</span>
+        </button>
         <button class="icon-btn" id="btn-pengaturan" onclick="openProfil()" aria-label="Pengaturan">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1C2B22" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
         </button>
@@ -313,6 +337,7 @@
 
   <!-- DASHBOARD -->
   <div class="view" id="view-dashboard">
+    <div id="dash-pengumuman-banner"></div>
     <div class="stat-grid">
       <div class="stat-card green"><div class="num" id="d-lunas">0</div><div class="label">Lunas bulan ini</div></div>
       <div class="stat-card red"><div class="num" id="d-nunggak">0</div><div class="label">Nunggak bulan ini</div></div>
@@ -334,6 +359,9 @@
       <button class="btn btn-primary" onclick="openScanKK()">📷 Scan KK</button>
       <button class="btn btn-outline" onclick="goto('surat')">📄 Buat surat</button>
       <button class="btn btn-outline" id="btn-laporan-keuangan" onclick="openLaporanKeuangan()" style="display:none;">🧾 Unduh Laporan Keuangan</button>
+    </div>
+    <div class="btn-row" style="margin-bottom:8px;">
+      <button class="btn btn-outline" onclick="openBuatPengumuman()">📢 Buat pengumuman</button>
     </div>
 
     <div class="section-title">Warga perlu ditagih <span class="link" onclick="goto('iuran')">Lihat semua</span></div>
@@ -401,6 +429,7 @@
   </div>
   <!-- LAPORAN WARGA (khusus akun Warga: data KK & golongan darah saja, NIK disamarkan) -->
   <div class="view hidden" id="view-laporan">
+    <div id="lap-pengumuman-banner"></div>
     <div class="card" style="background:var(--primary-tint);margin-bottom:14px;">
       <div style="font-size:12.5px;color:var(--primary-dark);line-height:1.5;">
         🔒 Nomor NIK ditampilkan sebagian saja (6 digit depan) untuk menjaga privasi warga.
@@ -517,6 +546,7 @@
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn btn-primary" onclick="saveSyncConfig()">Simpan &amp; sinkronkan</button>
       <button class="btn" onclick="pullFromServer(false)">Sinkronkan sekarang</button>
+      <button class="btn btn-outline btn-sm" onclick="resetSyncConfigDefault()">↺ Pakai default bawaan</button>
     </div>
     <div id="sync-status" style="margin-top:8px;font-size:12.5px;color:var(--ink-soft);">Belum disinkronkan</div>
   </div>
@@ -766,6 +796,32 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
   </div>
 </div>
 
+<!-- SHEET: daftar pengumuman -->
+<div class="sheet-backdrop hidden" id="sheet-pengumuman" onclick="closeOnBackdrop(event,'sheet-pengumuman')">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div class="sheet-title">📢 Pengumuman</div><button class="icon-btn" onclick="closeSheet('sheet-pengumuman')">✕</button></div>
+    <button class="btn btn-primary" id="btn-tambah-pengumuman" style="margin-bottom:14px;display:none;" onclick="openBuatPengumuman()">+ Buat pengumuman baru</button>
+    <div id="pengumuman-list"></div>
+  </div>
+</div>
+
+<!-- SHEET: buat/edit pengumuman -->
+<div class="sheet-backdrop hidden" id="sheet-buat-pengumuman" onclick="closeOnBackdrop(event,'sheet-buat-pengumuman')">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div class="sheet-title" id="sheet-pengumuman-title">Buat pengumuman</div><button class="icon-btn" onclick="closeSheet('sheet-buat-pengumuman')">✕</button></div>
+    <label>Judul pengumuman</label>
+    <input id="pg-judul" placeholder="cth. Sarasehan Warga / Car Free Day">
+    <label>Isi pengumuman</label>
+    <textarea id="pg-isi" placeholder="Tulis detail pengumuman di sini... (tanggal, jam, tempat, dll)" style="min-height:110px;"></textarea>
+    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:8px;">🔔 Setelah disimpan, semua warga akan melihat notifikasi pengumuman baru di halaman depan aplikasi mereka.</div>
+    <div style="margin-top:20px;">
+      <button class="btn btn-primary" onclick="simpanPengumuman()">Simpan pengumuman</button>
+    </div>
+  </div>
+</div>
+
 <!-- SHEET: buat undangan -->
 <div class="sheet-backdrop hidden" id="sheet-buat-undangan" onclick="closeOnBackdrop(event,'sheet-buat-undangan')">
   <div class="sheet" onclick="event.stopPropagation()">
@@ -865,7 +921,8 @@ let STATE = {
   warga: [],   // {id, noKK, kepala, alamat, blok, wa, jenisKK:'tetap'|'tempel', anggota:[{nama,nik,status,golDarah}], bankSampah:{saldo, riwayat:[{id,tgl,jenis:'setor'|'pindah_kas',jumlah,keterangan,jenisSampah,tujuan,bulanIuran}]}}
   iuran: {},   // { "2026-08": { wargaId: true/false } }
   surat: [],   // {id, tgl, nama, nik, keperluan, nomor}
-  undangan: []  // {id, tgl, tanggalAcara, penyelenggara, pasaran}
+  undangan: [],  // {id, tgl, tanggalAcara, penyelenggara, pasaran}
+  pengumuman: []  // {id, tgl, judul, isi, pengirim}
 };
 let currentView = 'dashboard';
 let currentBulan = monthKey(new Date());
@@ -1009,6 +1066,7 @@ async function loadState(){
       const parsed = JSON.parse(raw);
       STATE = Object.assign(STATE, parsed);
       if(!STATE.undangan) STATE.undangan = [];
+      if(!STATE.pengumuman) STATE.pengumuman = [];
       if(!STATE.profil.namaSingkat) STATE.profil.namaSingkat = 'RT 01';
     }
   }catch(e){ console.error('load failed', e); }
@@ -1025,13 +1083,27 @@ function saveState(){
 }
 
 /* ============ SINKRONISASI (database bersama via Google Sheets) ============
-   Setiap perubahan (tambah/edit/hapus warga, iuran, surat, undangan, profil)
-   dikirim ke Google Apps Script Web App lalu disimpan di Google Sheets.
-   Data terbaru dari pengurus lain ditarik ulang secara berkala supaya semua
-   HP melihat data yang sama. Kalau offline, perubahan diantre dan dikirim
-   otomatis begitu koneksi kembali — jadi tetap bisa dipakai tanpa internet. */
+   Setiap perubahan (tambah/edit/hapus warga, iuran, surat, undangan, profil,
+   pengumuman) dikirim ke Google Apps Script Web App lalu disimpan di Google
+   Sheets. Data terbaru dari pengurus lain ditarik ulang secara berkala supaya
+   semua HP melihat data yang sama. Kalau offline, perubahan diantre dan
+   dikirim otomatis begitu koneksi kembali — jadi tetap bisa dipakai tanpa
+   internet.
+   DEFAULT SUDAH DIISI di bawah ini (URL Web App + token), supaya setiap HP
+   pengurus/warga yang baru pertama kali buka aplikasi ini LANGSUNG tersambung
+   ke Google Sheets yang sama tanpa perlu mengisi apa pun lagi di menu
+   Pengaturan. Kalau suatu saat Web App-nya di-deploy ulang dengan URL BARU
+   (bukan sekadar "New version" pada deployment yang sama), cukup ganti nilai
+   DEFAULT_SYNC_CFG.url di bawah ini lalu upload ulang index.html — HP yang
+   belum pernah mengisi Pengaturan secara manual akan otomatis ikut memakai
+   URL baru itu. HP yang PERNAH diisi manual (tersimpan di localStorage HP
+   itu) akan tetap memakai isian manualnya sendiri, bukan default ini. */
+const DEFAULT_SYNC_CFG = {
+  url: 'https://script.google.com/macros/s/AKfycby9JicDceyNpCpgsT4D_ikgczAARYVMUVd3LFLL-wA3R5xB3-uZvhgu_fYdi3EeOMxr/exec',
+  token: 'jerukkepek'
+};
 const SYNC_CFG_KEY = 'rt-app-sync-cfg';
-let SYNC_CFG = { url:'', token:'' };
+let SYNC_CFG = Object.assign({}, DEFAULT_SYNC_CFG);
 try{
   const rawCfg = localStorage.getItem(SYNC_CFG_KEY);
   if(rawCfg) SYNC_CFG = Object.assign(SYNC_CFG, JSON.parse(rawCfg));
@@ -1054,8 +1126,8 @@ function setSyncStatus(text){ const el=document.getElementById('sync-status'); i
 const TOMBSTONE_KEY = 'rt-app-tombstones';
 const TOMBSTONE_MAX_AGE_MS = 60*24*60*60*1000; // 60 hari
 function loadTombstones(){
-  try{ return JSON.parse(localStorage.getItem(TOMBSTONE_KEY)) || { warga:{}, surat:{}, undangan:{} }; }
-  catch(e){ return { warga:{}, surat:{}, undangan:{} }; }
+  try{ return JSON.parse(localStorage.getItem(TOMBSTONE_KEY)) || { warga:{}, surat:{}, undangan:{}, pengumuman:{} }; }
+  catch(e){ return { warga:{}, surat:{}, undangan:{}, pengumuman:{} }; }
 }
 function saveTombstones(t){ localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(t)); }
 function markDeleted(entity, id){
@@ -1195,8 +1267,23 @@ async function pullFromServer(silent){
     STATE.iuran = mergedIuran;
     STATE.surat = filterTombstoned('surat', data.surat);
     STATE.undangan = filterTombstoned('undangan', data.undangan);
+    // PENGUMUMAN: fitur baru, Code.gs (Google Apps Script) mungkin BELUM mengenal
+    // entity "pengumuman" ini sama sekali, jadi field data.pengumuman bisa saja
+    // tidak pernah dikirim balik oleh server (undefined). Kalau begitu, jangan
+    // timpa apa-apa — biarkan pengumuman yang tersimpan lokal tetap ada, supaya
+    // fitur ini tetap jalan (walau sementara belum ikut sinkron ke HP pengurus
+    // lain) sampai Code.gs disesuaikan untuk menyimpan sheet "pengumuman" juga.
+    if(Array.isArray(data.pengumuman)){
+      const incomingPengumuman = filterTombstoned('pengumuman', data.pengumuman);
+      if(incomingPengumuman.length===0 && (STATE.pengumuman||[]).length>0){
+        console.log('Pull pengumuman kosong dari server, data lokal dipertahankan.');
+      } else {
+        STATE.pengumuman = incomingPengumuman;
+      }
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE));
     safeRender();
+    checkPengumumanBaru();
     setSyncStatus('Tersinkron pukul '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}));
   }catch(err){
     console.log('Gagal ambil data terbaru (mungkin offline):', err);
@@ -1218,6 +1305,14 @@ function saveSyncConfig(){
   SYNC_CFG = { url, token };
   localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(SYNC_CFG));
   toast('Pengaturan sinkronisasi disimpan');
+  pullFromServer(false);
+}
+function resetSyncConfigDefault(){
+  if(!confirm('Kembalikan pengaturan sinkronisasi ke bawaan aplikasi ini?')) return;
+  SYNC_CFG = Object.assign({}, DEFAULT_SYNC_CFG);
+  localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(SYNC_CFG));
+  openSyncSettings();
+  toast('Pengaturan sinkronisasi dikembalikan ke default');
   pullFromServer(false);
 }
 
@@ -2277,6 +2372,7 @@ function renderGolDarahList(){
 
 /* ============ DASHBOARD ============ */
 function renderDashboard(){
+  renderPengumumanBanner();
   const lunasCount = STATE.warga.filter(w=>isLunas(w.id, monthKey(new Date()))).length;
   const total = STATE.warga.length;
   document.getElementById('d-lunas').textContent = lunasCount;
@@ -2303,6 +2399,192 @@ function renderDashboard(){
         <span class="badge nunggak">NUNGGAK</span>
       </div>`).join('');
   }
+}
+
+/* ============ PENGUMUMAN ============
+   Pengurus bisa membuat pengumuman bebas (mis. sarasehan, car free day, dll).
+   Begitu disimpan:
+   1) Muncul sebagai banner "pengumuman baru" di halaman depan (Dashboard untuk
+      pengurus, Laporan untuk warga) + titik merah berisi jumlah pengumuman
+      yang belum dibaca di ikon lonceng pada topbar — ini berjalan tiap kali
+      aplikasi dibuka/dibawa ke depan dan setiap 25 detik lewat pullFromServer().
+   2) Bisa langsung dibagikan ke grup WA lewat tombol "Kirim ke WA" (memakai
+      wa.me seperti fitur reminder/woro-woro undangan — pengguna memilih sendiri
+      kontak/grup tujuan, karena dari browser/PWA biasa tidak bisa mengirim WA
+      ke banyak nomor otomatis tanpa WhatsApp Business API).
+   CATATAN JUJUR soal notifikasi: ini notifikasi DI DALAM APLIKASI (badge +
+   banner), muncul begitu warga membuka/membawa aplikasi ke depan layar — BUKAN
+   notifikasi HP/OS saat aplikasi tertutup. Notifikasi push sungguhan (muncul
+   walau HP terkunci/app tertutup) perlu server Web Push (VAPID) yang menyimpan
+   langganan tiap HP, di luar cakupan Google Apps Script yang dipakai sekarang.
+   Kirim via WA adalah cara paling praktis untuk "menjangkau" warga meski app-nya
+   sedang tidak dibuka. */
+const PENGUMUMAN_READ_KEY = 'rt-app-pengumuman-read';
+function loadPengumumanRead(){
+  try{ return JSON.parse(localStorage.getItem(PENGUMUMAN_READ_KEY)) || []; }
+  catch(e){ return []; }
+}
+function savePengumumanRead(ids){ localStorage.setItem(PENGUMUMAN_READ_KEY, JSON.stringify(ids)); }
+function isPengumumanRead(id){ return loadPengumumanRead().includes(id); }
+function markPengumumanRead(id){
+  const ids = loadPengumumanRead();
+  if(!ids.includes(id)){ ids.push(id); savePengumumanRead(ids); }
+}
+function markAllPengumumanRead(){
+  savePengumumanRead((STATE.pengumuman||[]).map(p=>p.id));
+}
+function sortedPengumuman(){
+  return (STATE.pengumuman||[]).slice().sort((a,b)=> new Date(b.tgl) - new Date(a.tgl));
+}
+function getUnreadPengumuman(){
+  const readIds = loadPengumumanRead();
+  return sortedPengumuman().filter(p=>!readIds.includes(p.id));
+}
+
+function updatePengumumanBadge(){
+  const badge = document.getElementById('pengumuman-badge');
+  if(!badge) return;
+  const n = getUnreadPengumuman().length;
+  badge.textContent = n>9 ? '9+' : String(n);
+  badge.classList.toggle('hidden', n===0);
+}
+
+function renderPengumumanBanner(){
+  const unread = getUnreadPengumuman();
+  const html = unread.length===0 ? '' : (()=>{
+    const p = unread[0];
+    const sisa = unread.length - 1;
+    return `
+    <div class="announce-banner" onclick="openPengumumanList()">
+      <div class="picon">📢</div>
+      <div style="flex:1;min-width:0;">
+        <div class="eyebrow">Pengumuman baru${sisa>0 ? ' · +'+sisa+' lainnya belum dibaca' : ''}</div>
+        <div class="judul">${escapeHTML(p.judul||'Pengumuman')}</div>
+        <div class="isi">${escapeHTML(p.isi||'')}</div>
+      </div>
+    </div>`;
+  })();
+  const dashEl = document.getElementById('dash-pengumuman-banner');
+  const lapEl = document.getElementById('lap-pengumuman-banner');
+  if(dashEl) dashEl.innerHTML = html;
+  if(lapEl) lapEl.innerHTML = html;
+  updatePengumumanBadge();
+}
+
+// Dipanggil setelah loadState()/pullFromServer() supaya badge & banner selalu
+// mengikuti data pengumuman terbaru, termasuk yang baru saja masuk dari HP lain.
+function checkPengumumanBaru(){
+  renderPengumumanBanner();
+}
+
+function renderPengumumanList(){
+  const el = document.getElementById('pengumuman-list');
+  if(!el) return;
+  const list = sortedPengumuman();
+  const readIds = loadPengumumanRead();
+  if(list.length===0){
+    el.innerHTML = `<div class="empty"><div class="big">📢</div>Belum ada pengumuman.</div>`;
+    return;
+  }
+  el.innerHTML = list.map(p=>{
+    const belumDibaca = !readIds.includes(p.id);
+    const tglIndo = fmtTanggalIndo(new Date(p.tgl));
+    const adminActions = CURRENT_ROLE==='admin' ? `
+      <div class="swipe-actions">
+        <button class="btn btn-outline btn-sm" onclick="kirimPengumumanWA('${p.id}')">💬 Kirim ke WA</button>
+        <button class="btn btn-outline btn-sm" onclick="editPengumuman('${p.id}')">✏️ Edit</button>
+        <button class="btn btn-outline btn-sm" style="color:var(--warn);" onclick="hapusPengumuman('${p.id}')">🗑️ Hapus</button>
+      </div>` : `
+      <div class="swipe-actions">
+        <button class="btn btn-outline btn-sm" onclick="kirimPengumumanWA('${p.id}')">💬 Teruskan ke WA</button>
+      </div>`;
+    return `
+    <div class="pengumuman-card ${belumDibaca?'belum-dibaca':''}">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div style="font-weight:700;font-size:14.5px;">${escapeHTML(p.judul||'Pengumuman')}</div>
+        ${belumDibaca ? '<span class="badge tempel">BARU</span>' : ''}
+      </div>
+      <div style="font-size:11.5px;color:var(--ink-soft);margin:2px 0 8px;">${tglIndo}</div>
+      <div style="font-size:13.5px;white-space:pre-wrap;">${escapeHTML(p.isi||'')}</div>
+      ${adminActions}
+    </div>`;
+  }).join('');
+}
+
+function openPengumumanList(){
+  renderPengumumanList();
+  document.getElementById('btn-tambah-pengumuman').style.display = (CURRENT_ROLE==='admin') ? 'flex' : 'none';
+  openSheet('sheet-pengumuman');
+  // Tandai semua terbaca begitu daftar dibuka & dilihat warga/pengurus.
+  markAllPengumumanRead();
+  updatePengumumanBadge();
+  renderPengumumanBanner();
+}
+
+let editingPengumumanId = null;
+function openBuatPengumuman(){
+  editingPengumumanId = null;
+  document.getElementById('sheet-pengumuman-title').textContent = 'Buat pengumuman';
+  document.getElementById('pg-judul').value = '';
+  document.getElementById('pg-isi').value = '';
+  openSheet('sheet-buat-pengumuman');
+}
+function editPengumuman(id){
+  const p = (STATE.pengumuman||[]).find(x=>x.id===id);
+  if(!p) return;
+  editingPengumumanId = id;
+  document.getElementById('sheet-pengumuman-title').textContent = 'Edit pengumuman';
+  document.getElementById('pg-judul').value = p.judul || '';
+  document.getElementById('pg-isi').value = p.isi || '';
+  closeSheet('sheet-pengumuman');
+  openSheet('sheet-buat-pengumuman');
+}
+function simpanPengumuman(){
+  const judul = document.getElementById('pg-judul').value.trim();
+  const isi = document.getElementById('pg-isi').value.trim();
+  if(!judul){ toast('Isi judul pengumuman dulu'); return; }
+  if(!isi){ toast('Isi pengumuman dulu'); return; }
+  let record;
+  if(editingPengumumanId){
+    record = (STATE.pengumuman||[]).find(x=>x.id===editingPengumumanId);
+    Object.assign(record, { judul, isi });
+  } else {
+    record = { id: uid(), tgl: new Date().toISOString(), judul, isi, pengirim: STATE.profil.ketua||'Pengurus' };
+    if(!STATE.pengumuman) STATE.pengumuman = [];
+    STATE.pengumuman.unshift(record);
+    // Pengumuman baru dianggap "sudah dibaca" oleh pembuatnya sendiri di HP ini.
+    markPengumumanRead(record.id);
+  }
+  saveState();
+  queuePush('pengumuman','upsert', record);
+  closeSheet('sheet-buat-pengumuman');
+  toast('Pengumuman disimpan');
+  renderPengumumanList();
+  renderPengumumanBanner();
+  if(!editingPengumumanId || record){
+    if(confirm('Kirim pengumuman ini ke grup WA sekarang?')) kirimPengumumanWA(record.id);
+  }
+  editingPengumumanId = null;
+}
+function hapusPengumuman(id){
+  if(!confirm('Hapus pengumuman ini?')) return;
+  STATE.pengumuman = (STATE.pengumuman||[]).filter(p=>p.id!==id);
+  saveState();
+  markDeleted('pengumuman', id);
+  queuePush('pengumuman','delete', {id});
+  toast('Pengumuman dihapus');
+  renderPengumumanList();
+  renderPengumumanBanner();
+}
+function buildPengumumanWA(p){
+  const namaSingkat = STATE.profil.namaSingkat || 'RT';
+  const tglIndo = fmtTanggalIndo(new Date(p.tgl));
+  return `📢 *PENGUMUMAN WARGA ${namaSingkat.toUpperCase()}* 📢\n\n*${p.judul}*\n\n${p.isi}\n\n_Dibagikan lewat Aplikasi ${namaSingkat} — ${tglIndo}_`;
+}
+function kirimPengumumanWA(id){
+  const p = (STATE.pengumuman||[]).find(x=>x.id===id);
+  if(!p) return;
+  openWA(`https://wa.me/?text=${encodeURIComponent(buildPengumumanWA(p))}`);
 }
 
 /* ============ SURAT ============ */
@@ -3079,7 +3361,9 @@ function render(){
   renderIuranList();
   renderSuratList();
   renderUndanganList();
+  renderPengumumanBanner();
   if(currentView==='laporan') renderLaporanWarga();
+  if(!document.getElementById('sheet-pengumuman').classList.contains('hidden')) renderPengumumanList();
   document.getElementById('fab-add').style.display = (currentView==='warga' && CURRENT_ROLE==='admin') ? 'flex' : 'none';
 }
 
@@ -3198,6 +3482,7 @@ function maskNIK(nik){
 }
 
 function renderLaporanWarga(){
+  renderPengumumanBanner();
   const elList = document.getElementById('laporan-list');
   if(!elList) return;
   const q = (document.getElementById('lap-search').value||'').trim().toLowerCase();
