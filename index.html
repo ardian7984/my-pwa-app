@@ -2524,7 +2524,9 @@ function kkRowInfo(line){
 /* Buang kata kolom (jenis kelamin, agama, status) dan — kalau tanggal lahir ada di
    baris — buang maksimal 2 kata terakhir sebelum tanggal (itu TEMPAT lahir, bukan nama). */
 function kkNamaToksClean(toks, hasDob){
-  let arr = String(toks||'').split(/\s+/).filter(Boolean)
+  // toks boleh berupa array kata ATAU satu teks — String(array) akan menempelkan
+  // kata dengan koma, jadi array harus ditangani terpisah.
+  let arr = (Array.isArray(toks) ? toks.slice() : String(toks||'').split(/\s+/)).filter(Boolean);
     .filter(t=>!/^(LAKI|LAKI-LAKI|PEREMPUAN|WANITA|ISLAM|KRISTEN|KATOLIK|KATHOLIK|HINDU|BUDHA|BUDDHA|KONGHUCU|WNI|WNA|KAWIN|TERCATAT|BELUM|CERAI|HIDUP|MATI|TAHU|TIDAK)$/i.test(t));
   if(hasDob){
     let strip = 0;

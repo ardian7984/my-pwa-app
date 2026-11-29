@@ -143,6 +143,8 @@ function flush(){ out.innerHTML = lines.join('\n'); }
       ' | anggota=' + f.anggota.length;
     log(ringkas, null);
     f.anggota.forEach(a=> log('    - ' + a.nama + ' | NIK ' + (a.nik||'(kosong)') + ' | ' + (a.status||'(tanpa status)') + ' | gol ' + (a.golDarah||'-'), null));
+    log('  mentah: anggota=' + JSON.stringify((r.anggota||[]).map(a=>({n:a.nama,nik:a.nik,no:a.rowNo,dob:a.dob,g:a.gender,gol:a.golDarah}))), null);
+    log('  mentah: statusRows=' + JSON.stringify(r.statusRows||[]) + ' kkRuns=' + JSON.stringify((r.kkRuns||[]).map(x=>x.digits)), null);
 
     const abjad = 'ABCD';
     const e = t.expect;
