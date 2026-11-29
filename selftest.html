@@ -119,7 +119,7 @@ function flush(){ out.innerHTML = lines.join('\n'); }
         'NIK : 3174O1 12O38O OOO4',
         '1 KAWIN TERCATAT 01-07-2012 KEPALA KELUARGA WNI'
       ].join('\n'),
-      expect: { jml:1 }
+      expect: { no_kk:'3174012501090003', jml:1, nik:['3174011203800004'], status:['Kepala Keluarga'] }
     }
   ];
 

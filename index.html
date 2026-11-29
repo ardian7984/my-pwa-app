@@ -2349,12 +2349,13 @@ async function scanKKWithOCR(imageDataUrl){
 const KK_SKIP = /\bNIP\b|dikeluarkan|tanda\s*tangan|cap\s*jempol|sertifikat|BSSN|BSrE|dinas\s*kependudukan|kepala\s*dinas/i;
 // Baris kop KK — tidak boleh dianggap baris anggota (nomor KK bisa tertukar dengan NIK).
 const KK_HEADER_LINE = /^(?:No\.?\s*KK|Nomor|Nama\s*Kepala|Alamat|RT\s*\/?\s*RW|Kode\s*Pos|Desa|Kelurahan|Kecamatan|Kabupaten|Kota|Provinsi)\b/i;
-// Token yang "hampir seluruhnya angka" → angka (O→0, I/l/|→1, S→5, B→8, Z→2, G→6, Q/D→0).
+// Token yang seluruhnya huruf-angka mirip (O, I/l, S, B, Z, G, D, Q) → angka.
+// TIDAK memakai syarat "mayoritas angka": pada NIK hasil OCR potongan seperti
+// "OOO4" (seharusnya 0004) hampir semuanya huruf, dan dulu justru dibuang
+// sehingga NIK terpotong. Panjang minimal 3 supaya nomor urut & tanda baca aman.
 function nikTokenDigits(tok){
   tok = String(tok||'').replace(/[.,:;]+$/,'');
   if(!/^[0-9OoIl|SsBbZzGgQD]{3,}$/.test(tok)) return '';
-  const nd = (tok.match(/[0-9]/g)||[]).length;
-  if(nd < tok.length*0.6) return '';
   return tok.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/[Ss]/g,'5')
             .replace(/[Bb]/g,'8').replace(/[Zz]/g,'2').replace(/[Gg]/g,'6').replace(/[QD]/g,'0');
 }
