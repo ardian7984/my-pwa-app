@@ -2018,29 +2018,38 @@ async function pdfFileToImageDataUrl(file){
   await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
   return canvas.toDataURL('image/png');
 }
-/* ================== PRAPROSES GAMBAR KK (lebih "sensitif") ==================
-   Foto KK dari HP sering: (a) resolusinya kecil, (b) gelap/kena bayangan di
-   satu sisi, (c) agak miring, (d) blur. Tiga langkah di bawah ini yang paling
-   menentukan akurasi OCR pada dokumen padat seperti KK:
-     1. PERBESAR — teks NIK 16 digit baru tajam di mesin OCR kalau lebar
-        gambar minimal ~2200 px.
-     2. PENAJAMAN (unsharp mask 3x3) — mempertegas tepi huruf.
-     3. AMBANG ADAPTIF LOKAL (integral image) — jauh lebih tahan terhadap
-        foto yang terang di satu sisi & gelap di sisi lain dibanding ambang
-        global (yang dulu dipakai), karena ambangnya dihitung per area kecil.
-   Hasilnya gambar hitam-putih murni, bentuk yang paling disukai Tesseract. */
-function preprocessImageForOCR(dataUrl){
-  return new Promise((resolve)=>{
+/* ================== PRAPROSES GAMBAR KK ==================
+   Dua masalah utama saat membaca KK dari foto/scan:
+     (a) huruf NIK sangat kecil (tinggi ±9 px pada scan 1300 px) → gambar
+         diperbesar sampai ±3000 px lebar supaya tinggi huruf ≥ 20 px;
+     (b) latar abu-abu/bayangan + garis tabel → latar DIRATAKAN (dibagi
+         rata-rata lokal) dan garis tabel panjang DIHAPUS.
+   Dihasilkan dua varian: 'gray' (abu-abu kontras tinggi — paling disukai mesin
+   OCR modern) dan 'bin' (hitam-putih murni — cadangan untuk foto buram). */
+function arrayToCanvas(arr, w, h){
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  const id = ctx.createImageData(w, h);
+  const d = id.data;
+  for(let i=0, p=0; p<arr.length; i+=4, p++){
+    d[i] = d[i+1] = d[i+2] = arr[p];
+    d[i+3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  return c;
+}
+function buildKKVariants(dataUrl){
+  return new Promise((resolve, reject)=>{
     const img = new Image();
     img.onload = ()=>{
-      const MIN_W = 2200, MAX_W = 3400;
-      let scale = MIN_W / img.width;
-      if(img.width >= MIN_W) scale = Math.max(1, Math.min(2, (MIN_W/img.width) * 1.7));
-      let cw = Math.round(img.width * scale), ch = Math.round(img.height * scale);
-      if(cw > MAX_W){ const k = MAX_W / cw; cw = MAX_W; ch = Math.round(ch * k); }
+      const tw = img.width < 2400 ? Math.min(img.width*3, 2400) : Math.min(img.width, 2800);
+      const cw = Math.round(tw), ch = Math.round(img.height * tw / img.width);
       const canvas = document.createElement('canvas');
       canvas.width = cw; canvas.height = ch;
       const ctx = canvas.getContext('2d', { willReadFrequently:true });
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, cw, ch);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, cw, ch);
@@ -2052,18 +2061,78 @@ function preprocessImageForOCR(dataUrl){
           gray[p] = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2];
         }
         const sharp = sharpenGray(gray, cw, ch);
-        const bin = adaptiveThreshold(sharp, cw, ch);
-        for(let i=0, p=0; i<d.length; i+=4, p++){
-          d[i] = d[i+1] = d[i+2] = bin[p];
-          d[i+3] = 255;
-        }
-        ctx.putImageData(imgData, 0, 0);
+        const flat = flattenBackground(sharp, cw, ch);
+        // Hapus garis tabel KK (garis panjang lurus) — kalau dibiarkan, garis ini
+        // terbaca sebagai huruf/“|” dan merusak pemisahan baris & kolom.
+        const grayArr = new Uint8Array(flat);
+        eraseTableLines(grayArr, cw, ch, 150);
+        const binArr = new Uint8Array(cw*ch);
+        for(let i=0; i<binArr.length; i++) binArr[i] = flat[i] < 150 ? 0 : 255;
+        eraseTableLines(binArr, cw, ch, 150);
+        resolve({ gray: arrayToCanvas(grayArr, cw, ch), bin: arrayToCanvas(binArr, cw, ch), width: cw, height: ch });
+        return;
       }catch(e){ console.error('preprocess gagal, pakai gambar asli', e); }
-      resolve(canvas.toDataURL('image/png'));
+      resolve({ gray: canvas, bin: canvas, width: cw, height: ch });
     };
-    img.onerror = ()=>resolve(dataUrl);
+    img.onerror = ()=>reject(new Error('Gagal memuat gambar KK'));
     img.src = dataUrl;
   });
+}
+/* Potong sebagian tinggi canvas (dipakai untuk membaca bagian kop: No. KK). */
+function cropCanvasFrac(src, y0, y1){
+  const sy = Math.round(src.height * y0);
+  const sh = Math.max(10, Math.round(src.height * (y1 - y0)));
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = sh;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(src, 0, sy, src.width, sh, 0, 0, src.width, sh);
+  return c;
+}
+/* Putar canvas 90/180/270 derajat (foto KK sering diambil miring/landscape). */
+function rotateCanvas(src, deg){
+  if(!deg) return src;
+  const c = document.createElement('canvas');
+  const swap = (deg===90 || deg===270);
+  c.width = swap ? src.height : src.width;
+  c.height = swap ? src.width : src.height;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.translate(c.width/2, c.height/2);
+  ctx.rotate(deg * Math.PI / 180);
+  ctx.drawImage(src, -src.width/2, -src.height/2);
+  return c;
+}
+/* Hapus garis lurus panjang (horizontal & vertikal) dari gambar hitam-putih.
+   Run piksel hitam yang lebih panjang dari ±4% lebar gambar pasti garis tabel,
+   bukan huruf (huruf paling lebar pun jauh lebih pendek dari itu). */
+function eraseTableLines(bin, w, h, thr){
+  thr = thr || 128; // piksel < thr dianggap "gelap"
+  const minH = Math.max(110, Math.round(w/26));
+  for(let y=0; y<h; y++){
+    const off = y*w;
+    let x = 0;
+    while(x < w){
+      if(bin[off+x] < thr){
+        const s = x;
+        while(x < w && bin[off+x] < thr) x++;
+        if(x - s >= minH){ for(let k=s; k<x; k++) bin[off+k] = 255; }
+      } else x++;
+    }
+  }
+  const minV = Math.max(90, Math.round(h/18));
+  for(let x=0; x<w; x++){
+    let y = 0;
+    while(y < h){
+      if(bin[y*w+x] < thr){
+        const s = y;
+        while(y < h && bin[y*w+x] < thr) y++;
+        if(y - s >= minV){ for(let k=s; k<y; k++) bin[k*w+x] = 255; }
+      } else y++;
+    }
+  }
 }
 /* Penajaman sederhana kernel [0,-1,0 / -1,5,-1 / 0,-1,0] — cukup untuk
    mempertegas tepi huruf pada foto yang agak blur, tanpa library tambahan. */
@@ -2072,42 +2141,49 @@ function sharpenGray(src, w, h){
   for(let y=0; y<h; y++){
     for(let x=0; x<w; x++){
       const i = y*w + x;
-      let v = src[i] * 5;
-      if(x>0)     v -= src[i-1];
-      if(x<w-1)   v -= src[i+1];
-      if(y>0)     v -= src[i-w];
-      if(y<h-1)   v -= src[i+w];
+      const s0 = src[i];
+      const sl = x>0 ? src[i-1] : s0, sr = x<w-1 ? src[i+1] : s0;
+      const su = y>0 ? src[i-w] : s0, sd = y<h-1 ? src[i+w] : s0;
+      let v = s0*3 - 0.5*(sl+sr+su+sd); // penajaman lembut (tidak menggandakan noise)
       out[i] = v < 0 ? 0 : (v > 255 ? 255 : v);
     }
   }
   return out;
 }
-/* Ambang adaptif (Bradley/Wellner): piksel dianggap TULISAN kalau lebih gelap
-   dari rata-rata area sekitarnya. Integral image membuatnya tetap cepat
-   (satu loop, O(1) per piksel) walau gambarnya 3000-an piksel lebar. */
-function adaptiveThreshold(src, w, h){
-  const integral = new Float64Array((w+1)*(h+1));
+/* Ratakan latar: tiap piksel dibagi rata-rata area sekitarnya, lalu dipetakan ke
+   0..255 berkontras tinggi. Kertas abu-abu, bayangan, dan sisi foto yang gelap
+   menjadi putih rata, sedangkan tulisan tetap gelap.
+   Rata-rata dihitung dengan penjumlahan jendela (bukan integral image 64-bit),
+   supaya pemakaian memori kecil dan tidak membuat browser HP kehabisan memori. */
+function flattenBackground(src, w, h){
+  const r = Math.max(24, Math.round(w/26));
+  const hsum = new Uint32Array(w*h);   // jumlah piksel pada jendela horizontal tiap titik
   for(let y=0; y<h; y++){
-    let rowSum = 0;
+    const off = y*w;
+    let sum = 0;
+    for(let x=0; x<=r && x<w; x++) sum += src[off+x];
     for(let x=0; x<w; x++){
-      rowSum += src[y*w+x];
-      integral[(y+1)*(w+1) + (x+1)] = integral[y*(w+1) + (x+1)] + rowSum;
+      hsum[off+x] = sum;
+      const add = x + r + 1, sub = x - r;
+      if(add < w) sum += src[off+add];
+      if(sub >= 0) sum -= src[off+sub];
     }
   }
   const out = new Uint8Array(w*h);
-  const radius = Math.max(10, Math.round(w/70));
-  const C = 12; // toleransi: makin besar, makin sedikit yang dianggap tulisan
-  for(let y=0; y<h; y++){
-    const y0 = Math.max(0, y-radius), y1 = Math.min(h-1, y+radius);
-    for(let x=0; x<w; x++){
-      const x0 = Math.max(0, x-radius), x1 = Math.min(w-1, x+radius);
-      const a  = integral[y0*(w+1) + x0];
-      const b  = integral[y0*(w+1) + (x1+1)];
-      const c  = integral[(y1+1)*(w+1) + x0];
-      const dd = integral[(y1+1)*(w+1) + (x1+1)];
-      const area = (x1-x0+1) * (y1-y0+1);
-      const mean = (dd - b - c + a) / area;
-      out[y*w+x] = (src[y*w+x] < mean - C) ? 0 : 255;
+  for(let x=0; x<w; x++){
+    const x0 = Math.max(0, x-r), x1 = Math.min(w-1, x+r);
+    const cols = x1 - x0 + 1;
+    let sum = 0;
+    for(let y=0; y<=r && y<h; y++) sum += hsum[y*w+x];
+    for(let y=0; y<h; y++){
+      const y0 = Math.max(0, y-r), y1 = Math.min(h-1, y+r);
+      const mean = sum / ((y1-y0+1) * cols || 1);
+      let v = src[y*w+x] / (mean || 1) * 235;  // latar ≈ 235, tulisan jauh lebih gelap
+      v = (v - 85) * (255 / 150);              // tarik kontras: ≤85 → hitam, ≥235 → putih
+      out[y*w+x] = v < 0 ? 0 : (v > 255 ? 255 : v);
+      const add = y + r + 1, sub = y - r;
+      if(add < h) sum += hsum[add*w+x];
+      if(sub >= 0) sum -= hsum[sub*w+x];
     }
   }
   return out;
@@ -2179,197 +2255,599 @@ function hideScanProgress(){
   if(el) el.remove();
 }
 
-/* OCR 100% berjalan di dalam browser/HP sendiri (Tesseract.js), tanpa server & tanpa internet setelah library dimuat.
-   Dua tahap pembacaan:
-   - Tahap 1: seluruh teks (dipakai untuk nama, alamat, status keluarga).
-   - Tahap 2 (hanya kalau perlu): mode "hanya angka", yang jauh lebih jarang
-     salah pada deret panjang seperti No. KK & NIK 16 digit. */
+/* ================== OCR KK: ALUR BERLAPIS ==================
+   OCR 100% di HP sendiri (Tesseract.js). Satu lembar KK dibaca beberapa kali
+   dengan cara berbeda, lalu hasilnya DIGABUNG & DIVALIDASI:
+     1. gambar abu-abu jernih, mode blok  (utama)
+     2. gambar hitam-putih, mode kolom    (hanya jika hasil 1 belum meyakinkan)
+     3. diputar 90/270/180°               (hanya jika tidak ada anggota terbaca)
+     4. hanya-angka seluruh halaman       (hanya jika ada NIK yang janggal)
+     5. hanya-angka bagian kop            (selalu: untuk No. KK berhuruf hias)
+   NIK dicocokkan dengan kolom tanggal lahir & jenis kelamin (6 digit tengah
+   NIK = tanggal lahir, perempuan +40) sehingga salah baca angka ketahuan. */
+let ocrLabel = 'Membaca KK...', ocrBase = 0.2, ocrSpan = 0.3;
+async function ocrPass(worker, canvas, psm, whitelist, label, base, span){
+  ocrLabel = label; ocrBase = base; ocrSpan = span;
+  showScanProgress(base, label);
+  await worker.setParameters({
+    tessedit_pageseg_mode: String(psm),
+    preserve_interword_spaces: '1',
+    user_defined_dpi: '300',
+    tessedit_char_whitelist: whitelist || ''
+  });
+  const res = await worker.recognize(canvas);
+  return (res && res.data && res.data.text) ? res.data.text : '';
+}
 async function scanKKWithOCR(imageDataUrl){
-  const processed = await preprocessImageForOCR(imageDataUrl);
-  showScanProgress(0.12, 'Menyiapkan mesin pembaca...');
+  showScanProgress(0.1, 'Menjernihkan gambar KK...');
+  const v = await buildKKVariants(imageDataUrl);
+  showScanProgress(0.16, 'Menyiapkan mesin pembaca...');
   const worker = await Tesseract.createWorker('ind', 1, {
     logger: (m)=>{
-      if(m.status==='recognizing text'){ showScanProgress(0.18 + m.progress*0.62, 'Membaca teks KK...'); }
-      else if(m.status){ showScanProgress(0.12, m.status); }
+      if(m.status==='recognizing text'){ showScanProgress(ocrBase + m.progress*ocrSpan, ocrLabel); }
+      else if(m.status){ showScanProgress(ocrBase, m.status); }
     }
   });
-  // PSM 6 = satu blok teks seragam (paling pas untuk tabel padat seperti KK);
-  // preserve_interword_spaces menjaga kolom nama & NIK tidak menempel jadi satu.
-  await worker.setParameters({
-    tessedit_pageseg_mode: '6',
-    preserve_interword_spaces: '1'
-  });
-  const result = await worker.recognize(processed);
-  const text = fixOcrDigitConfusions(result.data.text || '');
-  const parsed = parseKKText(text);
+  const results = [];
+  const pool = new Set();
+  const extraRuns = [];
+  let working = v.gray;
+  const addText = (txt)=>{
+    collectNikPool(txt).forEach(n=>pool.add(n));
+    const p = parseKKText(txt);
+    results.push(p);
+    return p;
+  };
+  const safe = async (fn)=>{
+    try{ return await fn(); }
+    catch(e){ console.warn('Tahap pembacaan dilewati:', e); return null; }
+  };
+  try{
+    // Tahap 1 (wajib): kalau gagal, biarkan error naik supaya form manual dibuka.
+    addText(await ocrPass(worker, v.gray, 6, '', 'Membaca teks KK (tahap 1)...', 0.2, 0.28));
 
-  const jumlahNikUtuh = (parsed.anggota||[]).filter(a=>/^\d{16}$/.test(a.nik||'')).length;
-  if(!parsed.no_kk || jumlahNikUtuh === 0){
-    showScanProgress(0.86, 'Membaca ulang deret NIK...');
-    try{
-      await worker.setParameters({ tessedit_char_whitelist: '0123456789 ' });
-      const result2 = await worker.recognize(processed);
-      const textAngka = fixOcrDigitConfusions(result2.data.text || '');
-      const parsed2 = parseKKText(textAngka + '\n' + text);
-      if(!parsed.no_kk && parsed2.no_kk) parsed.no_kk = parsed2.no_kk;
-      if((parsed2.anggota||[]).length > (parsed.anggota||[]).length) parsed.anggota = parsed2.anggota;
-    }catch(e){ console.warn('Pembacaan ulang mode angka gagal (dilewati):', e); }
+    let cur = mergeKK(results);
+    if(!isKKGood(cur, false)){
+      await safe(async ()=>{
+        addText(await ocrPass(worker, v.bin, 4, '', 'Membaca ulang dengan cara lain (tahap 2)...', 0.48, 0.16));
+      });
+      cur = mergeKK(results);
+    }
+    if(cur.anggota.length === 0){
+      for(const deg of [90, 270, 180]){
+        const ok = await safe(async ()=>{
+          const rc = rotateCanvas(v.gray, deg);
+          const p = addText(await ocrPass(worker, rc, 6, '', 'Gambar miring/terbalik, mencoba memutar...', 0.64, 0.07));
+          if(p.anggota.length > 0){ working = rc; return true; }
+          return false;
+        });
+        if(ok) break;
+      }
+      cur = mergeKK(results);
+    }
+    if(cur.anggota.some(a=>!nikPlausible(a.nik))){
+      await safe(async ()=>{
+        const txt = await ocrPass(worker, working, 6, '0123456789 -', 'Membaca ulang deret angka NIK...', 0.72, 0.1);
+        collectNikPool(txt).forEach(n=>pool.add(n));
+      });
+    }
+    await safe(async ()=>{
+      const top = cropCanvasFrac(working, 0, 0.22);
+      const txt = await ocrPass(worker, top, 6, '0123456789 ', 'Membaca nomor KK...', 0.84, 0.08);
+      findDigitRunsInText(txt).forEach(r=>extraRuns.push(r));
+    });
+    showScanProgress(0.95, 'Memeriksa & merapikan hasil...');
+  } finally {
+    try{ await worker.terminate(); }catch(e){}
   }
-  await worker.terminate();
-  return parsed;
-}
-/* Perbaiki kekeliruan umum OCR pada deret angka panjang (No. KK / NIK 16 digit):
-   O/o->0, I/l/|->1, S/s->5, B/b->8, Z/z->2, G/g->6 — hanya diterapkan pada
-   kelompok karakter yang MAYORITAS sudah berupa angka, supaya nama/alamat
-   (yang mayoritas huruf) tidak ikut berubah. */
-function fixOcrDigitConfusions(text){
-  return String(text||'').replace(/[0-9OoIlSsBbZzGg][0-9OoIlSsBbZzGg .\-]{8,40}[0-9OoIlSsBbZzGg]/g, (chunk)=>{
-    const compact = chunk.replace(/[^0-9OoIlSsBbZzGg]/g,'');
-    if(compact.length < 12) return chunk;
-    const digitCount = (compact.match(/[0-9]/g)||[]).length;
-    if(digitCount < compact.length * 0.6) return chunk;
-    return chunk
-      .replace(/[Oo]/g,'0')
-      .replace(/[Il|]/g,'1')
-      .replace(/[Ss]/g,'5')
-      .replace(/[Bb]/g,'8')
-      .replace(/[Zz]/g,'2')
-      .replace(/[Gg]/g,'6');
-  });
+  const merged = mergeKK(results);
+  extraRuns.forEach(r=>merged.kkRuns.push(r));
+  return finalizeKK(merged, pool);
 }
 
-/* ================== PEMBACAAN ISI KK ==================
-   KK adalah dokumen bertabel dua kolom. Tiga hal yang paling sering membuat
-   hasil baca meleset, dan sudah ditangani di sini:
-     1. Deret 16 digit terpotong / tercampur spasi  → dicari dengan pola yang
-        mengizinkan spasi, titik, dan strip di antara angka.
-     2. Nama & NIK ada di kolom berbeda             → nama diambil dari potongan
-        baris SEBELUM deret NIK, dengan cadangan potongan sesudahnya.
-     3. Alamat terpecah jadi banyak kolom            → Alamat + RT/RW + Desa +
-        Kecamatan digabung menjadi satu alamat utuh.
-*/
-function digitsOnly(s){ return String(s||'').replace(/[^0-9]/g,''); }
-/* Semua deret 16 digit (boleh terpisah spasi/titik/strip) di dalam sebuah teks. */
-function findNikCandidates(text){
+/* ---------- Alat bantu angka / NIK ---------- */
+const KK_SKIP = /\bNIP\b|dikeluarkan|tanda\s*tangan|cap\s*jempol|sertifikat|BSSN|BSrE|dinas\s*kependudukan|kepala\s*dinas/i;
+// Baris kop KK — tidak boleh dianggap baris anggota (nomor KK bisa tertukar dengan NIK).
+const KK_HEADER_LINE = /^(?:No\.?\s*KK|Nomor|Nama\s*Kepala|Alamat|RT\s*\/?\s*RW|Kode\s*Pos|Desa|Kelurahan|Kecamatan|Kabupaten|Kota|Provinsi)\b/i;
+// Token yang "hampir seluruhnya angka" → angka (O→0, I/l/|→1, S→5, B→8, Z→2, G→6, Q/D→0).
+function nikTokenDigits(tok){
+  tok = String(tok||'').replace(/[.,:;]+$/,'');
+  if(!/^[0-9OoIl|SsBbZzGgQD]{3,}$/.test(tok)) return '';
+  const nd = (tok.match(/[0-9]/g)||[]).length;
+  if(nd < tok.length*0.6) return '';
+  return tok.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/[Ss]/g,'5')
+            .replace(/[Bb]/g,'8').replace(/[Zz]/g,'2').replace(/[Gg]/g,'6').replace(/[QD]/g,'0');
+}
+// Deret angka 14–18 digit dalam satu baris (boleh terpecah beberapa token, mis. "340301 1509840001").
+// Nomor urut baris (1–2 digit) tidak pernah ikut tergabung karena token < 3 karakter.
+function findDigitRuns(toks){
+  const runs = [];
+  for(let i=0; i<toks.length; i++){
+    const d = nikTokenDigits(toks[i]);
+    if(!d) continue;
+    let j = i, acc = d;
+    while(acc.length < 14 && j+1 < toks.length){
+      const d2 = nikTokenDigits(toks[j+1]);
+      if(!d2) break;
+      acc += d2; j++;
+    }
+    if(acc.length >= 14 && acc.length <= 18){ runs.push({ start:i, end:j, digits:acc }); i = j; }
+  }
+  return runs;
+}
+function collectNikPool(text){
   const out = [];
-  const re = /\d(?:[ .\-]?\d){15}/g;
-  let m;
-  while((m = re.exec(String(text||''))) !== null){
-    const d = digitsOnly(m[0]);
-    if(d.length===16 && !out.includes(d)) out.push(d);
-  }
+  kkNormalizeLines(text).forEach(line=>{
+    if(KK_SKIP.test(line)) return;
+    findDigitRuns(line.split(/\s+/).filter(Boolean)).forEach(r=>{
+      if(r.digits.length===16 && !out.includes(r.digits)) out.push(r.digits);
+    });
+  });
   return out;
 }
-/* Bersihkan potongan baris jadi nama yang wajar (buang nomor urut, nama kolom,
-   dan sisa karakter tabel). */
-function bersihkanNama(raw){
+function findDigitRunsInText(text){
+  const out = [];
+  kkNormalizeLines(text).forEach(line=>{
+    findDigitRuns(line.split(/\s+/).filter(Boolean)).forEach(r=> out.push({ digits:r.digits, w:1.5 }));
+  });
+  return out;
+}
+// NIK masuk akal: 16 digit, tanggal (hari 1–31, perempuan +40) dan bulan 1–12 valid.
+function nikPlausible(nik){
+  nik = String(nik||'');
+  if(!/^[1-9]\d{15}$/.test(nik)) return false;
+  let dd = parseInt(nik.substr(6,2),10);
+  const mm = parseInt(nik.substr(8,2),10);
+  if(dd > 40) dd -= 40;
+  return dd>=1 && dd<=31 && mm>=1 && mm<=12;
+}
+// 6 digit tengah NIK yang diharapkan dari kolom tanggal lahir.
+function nikDobExpect(dob, gender){
+  if(!dob) return [];
+  const dd = String(dob.d).padStart(2,'0'), mm = String(dob.m).padStart(2,'0'), yy = String(dob.y).slice(-2);
+  const male = dd+mm+yy, female = String(dob.d+40)+mm+yy;
+  if(gender==='L') return [male];
+  if(gender==='P') return [female];
+  return [male, female];
+}
+function hammingStr(a, b){
+  let n = Math.abs(a.length-b.length);
+  for(let i=0; i<Math.min(a.length,b.length); i++) if(a[i]!==b[i]) n++;
+  return n;
+}
+function nikScore(nik, refPrefix, dobList){
+  let s = 0;
+  if(refPrefix){ for(let i=0;i<6;i++) if(nik[i]===refPrefix[i]) s++; }
+  if(nikPlausible(nik)) s += 2;
+  if(dobList && dobList.length && dobList.includes(nik.substr(6,6))) s += 10;
+  return s;
+}
+// Panjang 15/17 digit → coba sisipkan/buang satu digit, pilih yang paling cocok (tanggal lahir & wilayah).
+function repairNikLength(nik, refPrefix, dobList){
+  const cands = [];
+  if(nik.length===17){ for(let i=0;i<17;i++) cands.push(nik.slice(0,i)+nik.slice(i+1)); }
+  else if(nik.length===15){ for(let i=0;i<=15;i++) for(let d=0; d<10; d++) cands.push(nik.slice(0,i)+d+nik.slice(i)); }
+  else return nik;
+  let best = nik, bs = -1;
+  cands.forEach(c=>{ const s = nikScore(c, refPrefix, dobList); if(s > bs){ bs = s; best = c; } });
+  const accept = (dobList && dobList.length) ? bs >= 10 : nikPlausible(best);
+  return accept ? best : nik;
+}
+
+/* ---------- Alat bantu teks ---------- */
+const KK_GELAR = new Set(['SE','SH','SP','ST','MM','MT','MH','MA','MD','DR','DRS','DRA','IR','HJ','KH','SKM','SSI','SSOS','SKOM','SPD','MPD','MSI','SIP','AMD','SPSI','SPDI','SAP','SPT','SKEP','AMK']);
+function kkTitle(s){
+  return String(s||'').toLowerCase().replace(/(^|[\s(\/\-])([a-z])/g, (m,a,b)=>a+b.toUpperCase());
+}
+// Nama berhuruf kapital → huruf awal kapital; gelar (SE., S.Pd.SD, M.Si) dijaga.
+function titleNama(s){
+  return String(s||'').split(/\s+/).filter(Boolean).map(w=>{
+    const core = w.replace(/[^A-Za-z]/g,'');
+    if(!core) return w;
+    if(/[A-Za-z]\.[A-Za-z]/.test(w)) return w;
+    if(KK_GELAR.has(core.toUpperCase()) && /^[A-Z]+[.,]*$/.test(w)) return w;
+    return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  }).join(' ');
+}
+/* ---------- Baca per baris ---------- */
+function fixDig(s){ return String(s).replace(/[Oo]/g,'0').replace(/[Il]/g,'1'); }
+/* Baris KK dirapikan TANPA menghapus spasi ganda — jarak antarkolom (2+ spasi)
+   adalah satu-satunya penanda batas kolom yang tersisa setelah OCR. */
+function kkNormalizeLines(text){
+  return String(text||'').replace(/\r/g,'').split('\n')
+    .map(l=>l.replace(/[¦]/g,' ').replace(/[“”‘’`´]/g,"'").replace(/\t/g,'  '))
+    .map(l=>l.replace(/\s+$/,'').replace(/^\s+/,''))
+    .filter(l=>l.trim().length>0);
+}
+function kkCells(line){ return line.split(/\s{2,}/).map(c=>c.trim()).filter(Boolean); }
+function kkRowNoOf(tok){
+  if(!tok) return null;
+  const m = tok.match(/^[|!\[\]()lI.,;:'"`~\-]*(\d{1,2})[.)|!\[\]()lI.,;:'"`~\-]*$/);
+  if(!m) return null;
+  const n = parseInt(m[1],10);
+  return (n>=1 && n<=20) ? n : null;
+}
+function kkDobOf(text){
+  const md = String(text||'').match(/(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{4})/);
+  if(!md) return null;
+  const d = parseInt(md[1],10), m = parseInt(md[2],10), y = parseInt(md[3],10);
+  if(d>=1 && d<=31 && m>=1 && m<=12 && y>=1900 && y<=2100) return { d, m, y };
+  return null;
+}
+function kkGenderOf(text){
+  if(/PEREMP|WANITA/i.test(text)) return 'P';
+  if(/LAKI/i.test(text)) return 'L';
+  return '';
+}
+function kkGolOf(text){
+  const t = String(text||'').toUpperCase()
+    .replace(/\b(ISLAM|KRISTEN|KATOLIK|KATHOLIK|HINDU|BUDHA|BUDDHA|KONGHUCU|WNI|WNA|LAKI-LAKI|LAKI|PEREMPUAN|TIDAK\s*TAHU)\b/g,' ')
+    .replace(/KAWIN\s*(?:TIDAK\s*)?TERCATAT|BELUM\s*KAWIN|CERAI\s*(?:MATI|HIDUP)/g,' ')
+    .replace(/\d{1,2}\s*[-\/.]\s*\d{1,2}\s*[-\/.]\s*\d{4}/g,' ')
+    .replace(/\s+/g,' ').trim();
+  const mg = t.match(/(?:^|\s)(AB|A|B|O|0)\s*([+\-])?\s*$/);
+  return mg ? ((mg[1]==='0' ? 'O' : mg[1]) + (mg[2]||'')) : '';
+}
+const KK_KOLOM = /\b(?:NIK|NOMOR|NO|KARTU|KELUARGA|NAMA|KEPALA|LENGKAP|TEMPAT|TANGGAL|LAHIR|JENIS|KELAMIN|GOLONGAN|GOL|DARAH|AGAMA|STATUS|PERKAWINAN|PENDIDIKAN|PEKERJAAN|ISLAM|KRISTEN|KATOLIK|KATHOLIK|HINDU|BUDHA|BUDDHA|KONGHUCU|WNI|WNA|KD|LAKI|LAKI-LAKI|PEREMPUAN|WANITA|TIDAK|TAHU|KAWIN|TERCATAT|BELUM|CERAI)\b/gi;
+function cleanNama(raw){
   let s = String(raw||'')
-    .replace(/[|:_;/\\]+/g,' ')
-    .replace(/\b(?:NIK|NO|NAMA|KEPALA|KELUARGA|JENIS|KELAMIN|LAKI-LAKI|LAKI|PEREMPUAN|STATUS|AGAMA|PEKERJAAN|TEMPAT|TANGGAL|LAHIR|GOL|DARAH|KAWIN|TERCATAT|BELUM|CERAI|HIDUP|MATI)\b/gi,' ')
-    .replace(/[0-9]+[.)]?/g,' ')
+    .replace(KK_KOLOM, ' ')
+    .replace(/[|_;:\\\/]+/g,' ')
+    .replace(/[0-9]+/g,' ')
     .replace(/[^A-Za-z\s'.,\-]/g,' ')
+    .replace(/\s*,\s*(,\s*)+/g,', ')
     .replace(/\s{2,}/g,' ')
     .trim()
-    .replace(/^[\s.,\-']+|[\s.,\-']+$/g,'');
-  if(s.length < 3) return '';
-  if(!/[A-Za-z]{3}/.test(s)) return '';
-  return s.split(/\s+/).slice(0,5).join(' ');
+    .replace(/^[\s.,\-']+/,'')
+    .replace(/[\s,\-']+$/,'');
+  const toks = s.split(' ').filter(Boolean);
+  // buang sisa huruf tunggal (sisa garis tabel / noise OCR)
+  while(toks.length>1 && /^[A-Za-z]$/.test(toks[0])) toks.shift();
+  while(toks.length>1 && /^[A-Za-z]$/.test(toks[toks.length-1])) toks.pop();
+  s = toks.join(' ').slice(0,80);
+  return /[A-Za-z]{3}/.test(s) ? s : '';
+}
+function cleanPlace(raw){
+  return String(raw||'').replace(/[^A-Za-z0-9\s.\/\-]/g,' ').replace(/\s{2,}/g,' ').trim().replace(/^[\s.\-\/]+|[\s\-\/]+$/g,'');
+}
+/* Susun satu baris anggota: nomor urut, nama, NIK (bila ada), tgl lahir, jenis kelamin, gol darah. */
+function kkRowInfo(line){
+  const toks = line.split(/\s+/).filter(Boolean);
+  const rowNo = kkRowNoOf(toks[0]);
+  const rest = rowNo!==null ? toks.slice(1) : toks;
+  const runs = findDigitRuns(rest);
+  const dob = kkDobOf(line);
+  const gender = kkGenderOf(line);
+  const gol = kkGolOf(line);
+  return { rowNo, toks, rest, run: runs.length ? runs[0] : null, hasRun: runs.length>0, dob, gender, gol };
+}
+/* Buang kata kolom (jenis kelamin, agama, status) dan — kalau tanggal lahir ada di
+   baris — buang maksimal 2 kata terakhir sebelum tanggal (itu TEMPAT lahir, bukan nama). */
+function kkNamaToksClean(toks, hasDob){
+  let arr = String(toks||'').split(/\s+/).filter(Boolean)
+    .filter(t=>!/^(LAKI|LAKI-LAKI|PEREMPUAN|WANITA|ISLAM|KRISTEN|KATOLIK|KATHOLIK|HINDU|BUDHA|BUDDHA|KONGHUCU|WNI|WNA|KAWIN|TERCATAT|BELUM|CERAI|HIDUP|MATI|TAHU|TIDAK)$/i.test(t));
+  if(hasDob){
+    let strip = 0;
+    while(strip < 2 && arr.length > 2){
+      const last = arr[arr.length-1];
+      if(!last || !/^[A-Za-z][A-Za-z.'\-]*$/.test(last)) break;
+      if(KK_GELAR.has(last.replace(/[^A-Za-z]/g,'').toUpperCase()) || /[A-Za-z]\.[A-Za-z]/.test(last)) break;
+      arr.pop(); strip++;
+    }
+  }
+  return arr;
+}
+/* Nama = potongan sebelum NIK. Kalau tidak ada NIK di baris ini, nama = teks sebelum
+   tanggal lahir; tempat lahir (kata terakhir sebelum tanggal) dibuang. */
+function kkNamaFromRow(line, info){
+  if(info.hasRun){
+    const nameToks = info.rest.slice(0, info.run.start);
+    let nama = cleanNama(kkNamaToksClean(nameToks, !!info.dob).join(' '));
+    if(!nama){
+      const after = info.rest.slice(info.run.end+1).filter(t=>!/^[0-9OoIl:\-.,]{1,3}$/.test(t));
+      nama = cleanNama(kkNamaToksClean(after.slice(0,4), !!info.dob).join(' '));
+    }
+    return nama;
+  }
+  // Kolom masih terpisah (2+ spasi): sel pertama nomor urut, sel kedua nama.
+  const cells = kkCells(line);
+  if(cells.length >= 2){
+    const c0 = cells[0].split(/\s+/);
+    const firstCellIsNo = kkRowNoOf(c0[0]) !== null && c0.length === 1;
+    const firstCellHasNo = kkRowNoOf(c0[0]) !== null;
+    const raw = firstCellIsNo ? (cells[1]||'') : firstCellHasNo ? c0.slice(1).join(' ') : cells[0];
+    const nama = cleanNama(raw.split(/\s+/).filter(t=>!/\d/.test(t)).join(' '));
+    if(nama) return nama;
+  }
+  // Spasi kolom hilang: pakai posisi tanggal lahir / jenis kelamin sebagai batas.
+  let nameToks = info.rest.filter(t=>!/^[0-9:.\-\/]+$/.test(t));
+  const dobIdx = nameToks.findIndex(t=>/\d{1,2}[-\/.]\d{1,2}[-\/.]\d{4}/.test(t));
+  const genderIdx = nameToks.findIndex(t=>/^(LAKI|LAKI-LAKI|PEREMPUAN)$/i.test(t));
+  const endIdx = (genderIdx>=0 && (dobIdx<0 || genderIdx<dobIdx)) ? genderIdx : dobIdx;
+  if(endIdx>=0) nameToks = nameToks.slice(0, endIdx);
+  return cleanNama(kkNamaToksClean(nameToks, !!info.dob).join(' '));
+}
+const KK_STATUS_DEFS = [
+  ['Kepala Keluarga', /KEPALA/],
+  ['Istri', /\b[I1L]STRI\b/],
+  ['Suami', /\bSUAMI\b/],
+  ['Anak', /\bANAK\b/],
+  ['Menantu', /\bMENANT/],
+  ['Cucu', /\bCUCU\b/],
+  ['Orang Tua', /ORANG\s*TUA/],
+  ['Mertua', /\bMERTUA\b/],
+  ['Famili Lain', /\bFAMIL/],
+  ['Pembantu', /\bPEMBANTU\b/],
+  ['Lainnya', /\bLAINNYA\b/]
+];
+// Baris tabel kedua: "1 KAWIN TERCATAT 01-07-2012 KEPALA KELUARGA WNI" (diawali nomor urut!)
+function kkParseStatusLine(line){
+  const up = line.toUpperCase();
+  if(!/KAWIN|CERAI|TERCATAT/.test(up)) return null;
+  const mr = up.match(/^\W*(\d{1,2})\b/);
+  let rest = up.replace(/KAWIN\s*(?:TIDAK\s*)?TERCATAT|BELUM\s*KAWIN|CERAI\s*(?:MATI|HIDUP)|KAWIN|TERCATAT/g,' ')
+               .replace(/\d{1,2}\s*[-\/.]\s*\d{1,2}\s*[-\/.]\s*\d{4}/g,' ');
+  let best = null, bi = 1e9;
+  KK_STATUS_DEFS.forEach(([label, re])=>{
+    const i = rest.search(re);
+    if(i>=0 && i<bi){ bi = i; best = label; }
+  });
+  if(!best) return null;
+  return { rowNo: mr ? parseInt(mr[1],10) : null, status: best };
+}
+// Kop KK: "Nama Kepala Keluarga : X  Desa/Kelurahan : Y" — tiap nilai dipotong di label berikutnya.
+function kkParseHeaderFields(lines){
+  const out = {};
+  const re = /(Nama\s*Kepala\s*Keluarga|Alamat|RT\s*\/?\s*RW|Kode\s*Pos|Desa\s*\/?\s*Kelurahan|Kelurahan|Desa|Kecamatan|Kabupaten\s*\/?\s*Kota|Kabupaten|Provinsi)\s*[:;.]?\s*/gi;
+  lines.forEach(line=>{
+    const ms = [];
+    let m;
+    re.lastIndex = 0;
+    while((m = re.exec(line)) !== null){
+      ms.push({ key: m[1].toLowerCase().replace(/[\s\/]/g,''), start: m.index, end: re.lastIndex });
+    }
+    ms.forEach((x, i)=>{
+      const val = line.slice(x.end, i+1<ms.length ? ms[i+1].start : line.length).trim().replace(/^[:;.\s]+/,'');
+      if(val && !out[x.key]) out[x.key] = val;
+    });
+  });
+  return out;
 }
 function parseKKText(text){
-  const clean = String(text||'').replace(/\r/g,'');
-  const lines = clean.split('\n')
-    .map(l=>l.replace(/[|]/g,' ').replace(/\s{2,}/g,'  ').trim())
-    .filter(Boolean);
+  const lines = kkNormalizeLines(text);
+  const nameRows = [];   // { idx, rowNo, nama, dob, gender, gol }
+  const nikLines = [];   // { idx, rowNo, nik }
+  const statusRows = [];
+  let firstMemberIdx = -1;
 
-  /* ---- 1. No. Kartu Keluarga ---- */
-  let no_kk = '';
-  const kkLabeled = clean.match(/No(?:mor)?\.?\s*(?:Kartu\s*Keluarga|KK)\s*[:\-]?\s*((?:\d[ .\-]?){15,19})/i);
-  if(kkLabeled){
-    const d = digitsOnly(kkLabeled[1]);
-    if(d.length>=16) no_kk = d.slice(0,16);
-  }
-  if(!no_kk){
-    // Posisi baku: No. KK berada di baris-baris paling atas dokumen.
-    const head = lines.slice(0,6).join(' ');
-    const cand = findNikCandidates(head);
-    if(cand.length) no_kk = cand[0];
-  }
-  if(!no_kk){
-    const all = findNikCandidates(clean);
-    if(all.length) no_kk = all[0];
-  }
+  lines.forEach((line, idx)=>{
+    if(KK_SKIP.test(line)) return;
+    if(/KARTU\s*KELUARGA/i.test(line)) return;
+    if(/^N[oO0]\b[.:]?\s*\d/.test(line)) return; // baris "No. KK" di kop
+    const info = kkRowInfo(line);
+    const st = kkParseStatusLine(line);
+    // Tabel kedua (status perkawinan + hubungan keluarga) juga memuat tanggal —
+    // dibedakan dari baris anggota karena TIDAK punya kolom jenis kelamin.
+    if(st && !info.hasRun && !info.gender){ statusRows.push(st); return; }
+    // Baris kop (No. KK, Nama Kepala Keluarga, Alamat, dst) bukan baris anggota.
+    if(KK_HEADER_LINE.test(line) && !info.gender && !info.dob) return;
 
-  /* ---- 2. Anggota keluarga (setiap deret 16 digit = satu NIK) ---- */
-  const anggota = [];
-  const seenNik = new Set();
-  const skipLine = /dikeluarkan|tanda\s*tangan|nip\.|bssn|provinsi|kabupaten|kartu\s*keluarga\s*:|^no[.\s]/i;
-  for(const line of lines){
-    if(skipLine.test(line)) continue;
-    const cands = findNikCandidates(line);
-    if(!cands.length) continue;
-    for(const nik of cands){
-      if(seenNik.has(nik)) continue;
-      const re = new RegExp(nik.split('').join('[ .\\-]?'));
-      const found = line.match(re);
-      let nama = found ? bersihkanNama(line.slice(0, found.index)) : '';
-      if(!nama && found) nama = bersihkanNama(line.slice(found.index + found[0].length));
-      if(!nama) continue;
-      seenNik.add(nik);
-      anggota.push({ nama: toTitleCase(nama), nik, status:'' });
-      if(anggota.length>=14) break;
+    if(info.hasRun){
+      nikLines.push({ idx, rowNo: info.rowNo, nik: info.run.digits });
+      const nama = kkNamaFromRow(line, info);
+      if(nama && (info.dob || info.gender || info.rowNo!==null)){
+        nameRows.push({ idx, rowNo: info.rowNo, nama, dob: info.dob, gender: info.gender, gol: info.gol });
+        if(firstMemberIdx<0) firstMemberIdx = idx;
+      }
+      return;
     }
-    if(anggota.length>=14) break;
-  }
-
-  /* ---- 3. Status hubungan dalam keluarga (dari tabel kedua KK) ---- */
-  const statusKeywords = ['KEPALA KELUARGA','ISTRI','SUAMI','ANAK','MENANTU','CUCU','ORANG TUA','MERTUA','FAMILI LAIN','PEMBANTU','LAINNYA'];
-  const rowStart = /^(KAWIN TERCATAT|BELUM KAWIN|CERAI MATI|CERAI HIDUP|KAWIN)/i;
-  const statusFound = [];
-  for(const line of lines){
-    if(!rowStart.test(line)) continue;
-    const upper = line.toUpperCase();
-    for(const kw of statusKeywords){
-      if(upper.includes(kw)){ statusFound.push(toTitleCase(kw)); break; }
+    // Baris tanpa NIK: baris nama anggota (NIK-nya tercetak di baris lain).
+    if(info.rowNo!==null || info.dob || info.gender){
+      const nama = kkNamaFromRow(line, info);
+      if(nama && (info.dob || info.gender || info.rowNo!==null)){
+        nameRows.push({ idx, rowNo: info.rowNo, nama, dob: info.dob, gender: info.gender, gol: info.gol });
+        if(firstMemberIdx<0) firstMemberIdx = idx;
+      }
     }
-  }
-  anggota.forEach((a,i)=>{ if(statusFound[i]) a.status = statusFound[i]; });
-  // Cadangan: kalau tabel status tidak terbaca sama sekali, minimal anggota
-  // pertama (pemilik NIK paling awal) ditandai sebagai Kepala Keluarga.
-  if(!statusFound.length && anggota.length) anggota[0].status = 'Kepala Keluarga';
+  });
 
-  /* ---- 4. Nama kepala keluarga ---- */
-  let kepala_keluarga = '';
-  const mk = clean.match(/Nama\s*Kepala\s*Keluarga\s*[:\-]?\s*([^\n]+)/i);
-  if(mk) kepala_keluarga = bersihkanNama(mk[1]);
-  if(!kepala_keluarga){
-    const kk = anggota.find(a=>/kepala/i.test(a.status||''));
-    if(kk) kepala_keluarga = kk.nama;
-  }
-  if(!kepala_keluarga && anggota.length) kepala_keluarga = anggota[0].nama;
+  // Pasangkan baris nama dengan baris NIK: utamakan nomor urut sama, kalau tidak ada
+  // pakai urutan (blok anggota: baris nama lalu baris NIK di bawahnya).
+  const usedNik = new Set();
+  const anggota = nameRows.map((r, i)=>{
+    let pick = null;
+    if(r.rowNo!==null){
+      pick = nikLines.find(n=>!usedNik.has(n) && n.rowNo===r.rowNo && n.idx >= r.idx)
+          || nikLines.find(n=>!usedNik.has(n) && n.rowNo===r.rowNo);
+    }
+    if(!pick){
+      pick = nikLines.find(n=>!usedNik.has(n) && n.idx >= r.idx)
+          || nikLines.find(n=>!usedNik.has(n));
+    }
+    if(pick) usedNik.add(pick);
+    return {
+      rowNo: r.rowNo!==null ? r.rowNo : i+1,
+      nama: r.nama,
+      nik: pick ? pick.nik : '',
+      gender: r.gender, dob: r.dob, golDarah: r.gol
+    };
+  });
+  // Baris nama yang sama sekali tanpa keterangan tambahan & tanpa NIK → bukan anggota
+  const cleaned = anggota.filter(a=> a.nik || a.dob || a.gender);
 
-  /* ---- 5. Alamat (digabung dari beberapa kolom KK) ---- */
+  const tblIdx = lines.findIndex(l=>/Nama\s*Lengkap|Tempat\s*Lahir|Jenis\s*Kelamin|Golongan|Gol\.?\s*Darah/i.test(l));
+  const ends = [tblIdx, firstMemberIdx].filter(i=>i>=0);
+  const zoneEnd = ends.length ? Math.min.apply(null, ends) : Math.min(lines.length, 14);
+  const zone = lines.slice(0, zoneEnd);
+  const kkRuns = [];
+  zone.forEach(line=>{
+    if(KK_SKIP.test(line)) return;
+    findDigitRuns(line.split(/\s+/).filter(Boolean)).forEach(r=> kkRuns.push({ digits:r.digits, w:1 }));
+  });
+  const f = kkParseHeaderFields(zone);
+  let rt_rw = '';
+  const mrt = (f.rtrw||'').match(/(\d{1,3})\s*[\/\-]\s*(\d{1,3})/);
+  if(mrt) rt_rw = mrt[1].padStart(3,'0') + '/' + mrt[2].padStart(3,'0');
+  const k16 = kkRuns.find(r=>r.digits.length===16 && nikPlausible(r.digits)) || kkRuns.find(r=>r.digits.length===16);
+  return {
+    no_kk: k16 ? k16.digits : '',
+    kkRuns,
+    kepala_keluarga: f.namakepalakeluarga || '',
+    alamatRaw: f.alamat || '',
+    rt_rw,
+    desa: f.desakelurahan || f.kelurahan || f.desa || '',
+    kec: f.kecamatan || '',
+    anggota: cleaned,
+    statusRows
+  };
+}
+
+
+/* ---------- Gabungkan beberapa hasil baca & finalisasi ---------- */
+function kkScore(r){
+  let s = 0;
+  (r.anggota||[]).forEach(a=>{
+    s += nikPlausible(a.nik) ? 3 : 1;
+    if(a.nama) s += 1;
+  });
+  if(/^\d{16}$/.test(r.no_kk||'')) s += 2;
+  s += (r.statusRows||[]).length;
+  if(r.kepala_keluarga) s += 1;
+  if(r.alamatRaw) s += 1;
+  return s;
+}
+function mergeKK(list){
+  const base = list.slice().sort((a,b)=>kkScore(b)-kkScore(a))[0];
+  const m = {
+    no_kk: base.no_kk, kepala_keluarga: base.kepala_keluarga, alamatRaw: base.alamatRaw,
+    rt_rw: base.rt_rw, desa: base.desa, kec: base.kec,
+    kkRuns: [], statusRows: [],
+    anggota: base.anggota.map(a=>Object.assign({}, a))
+  };
+  list.forEach(r=>{
+    (r.kkRuns||[]).forEach(x=>m.kkRuns.push(x));
+    (r.statusRows||[]).forEach(s=>{ if(!m.statusRows.some(t=>t.rowNo===s.rowNo)) m.statusRows.push(s); });
+    if(r===base) return;
+    if(!/^\d{16}$/.test(m.no_kk||'') && /^\d{16}$/.test(r.no_kk||'')) m.no_kk = r.no_kk;
+    ['kepala_keluarga','alamatRaw','rt_rw','desa','kec'].forEach(k=>{ if(!m[k] && r[k]) m[k] = r[k]; });
+    (r.anggota||[]).forEach(o=>{
+      let t = o.nik ? m.anggota.find(x=>x.nik===o.nik) : null;
+      if(!t && o.rowNo!==null) t = m.anggota.find(x=>x.rowNo===o.rowNo);
+      if(!t){
+        const mirip = o.nik ? m.anggota.some(x=>hammingStr(x.nik, o.nik) <= 3) : false;
+        if(!mirip && nikPlausible(o.nik) && o.nama) m.anggota.push(Object.assign({}, o));
+        return;
+      }
+      if(!t.golDarah && o.golDarah) t.golDarah = o.golDarah;
+      if(!t.dob && o.dob) t.dob = o.dob;
+      if(!t.gender && o.gender) t.gender = o.gender;
+      if(!t.nama && o.nama) t.nama = o.nama;
+      if(t.rowNo===null && o.rowNo!==null) t.rowNo = o.rowNo;
+      if(!nikPlausible(t.nik) && nikPlausible(o.nik)) t.nik = o.nik;
+    });
+  });
+  return m;
+}
+function isKKGood(m, needKK){
+  const a = m.anggota || [];
+  if(!a.length) return false;
+  if(!a.every(x=>nikPlausible(x.nik))) return false;
+  if(needKK && !/^\d{16}$/.test(m.no_kk||'')) return false;
+  if((m.statusRows||[]).length > a.length) return false;
+  return true;
+}
+function finalizeKK(m, pool){
+  const poolArr = Array.from(pool || []);
+  // wilayah (6 digit awal NIK) yang paling banyak dipakai — hanya sebagai PENILAI, bukan untuk menimpa NIK
+  const cnt = {};
+  m.anggota.forEach(a=>{ if(nikPlausible(a.nik)){ const p = a.nik.substr(0,6); cnt[p] = (cnt[p]||0)+1; } });
+  let refPrefix = '', bc = 0;
+  Object.keys(cnt).forEach(p=>{ if(cnt[p] > bc){ bc = cnt[p]; refPrefix = p; } });
+
+  const used = new Set();
+  // Tahap 1: perbaiki panjang & tanggal lahir di NIK
+  m.anggota.forEach(a=>{
+    const dobList = nikDobExpect(a.dob, a.gender);
+    let nik = a.nik;
+    if(nik.length===15 || nik.length===17) nik = repairNikLength(nik, refPrefix, dobList);
+    else if(nik.length===16 && !nikPlausible(nik) && dobList.length){
+      let best = '', bd = 99;
+      dobList.forEach(e=>{ const d = hammingStr(nik.substr(6,6), e); if(d < bd){ bd = d; best = e; } });
+      if(best && bd <= 4) nik = nik.substr(0,6) + best + nik.substr(12);
+    }
+    a.nik = nik;
+    if(nikPlausible(nik)) used.add(nik);
+  });
+  // Tahap 2: NIK yang masih janggal → cari pengganti dari hasil baca "hanya angka"
+  m.anggota.forEach(a=>{
+    if(nikPlausible(a.nik)) return;
+    const dobList = nikDobExpect(a.dob, a.gender);
+    let best = '', bs = -1e9;
+    poolArr.forEach(c=>{
+      if(used.has(c) || !nikPlausible(c)) return;
+      const d = hammingStr(c, a.nik);
+      const dobCocok = dobList.length && dobList.includes(c.substr(6,6));
+      if(!dobCocok && d > 3) return;
+      const s = nikScore(c, refPrefix, dobList) - d*2;
+      if(s > bs){ bs = s; best = c; }
+    });
+    if(best){ a.nik = best; used.add(best); }
+  });
+
+  // nomor urut & status hubungan keluarga
+  m.anggota.forEach((a,i)=>{ if(a.rowNo===null || a.rowNo===undefined) a.rowNo = i+1; });
+  m.anggota.sort((x,y)=>x.rowNo - y.rowNo);
+  const statusByRow = {};
+  (m.statusRows||[]).forEach(s=>{ if(!statusByRow[s.rowNo]) statusByRow[s.rowNo] = s.status; });
+  m.anggota.forEach(a=>{ a.status = statusByRow[a.rowNo] || ''; });
+  if(!(m.statusRows||[]).length && m.anggota.length) m.anggota[0].status = 'Kepala Keluarga';
+
+  // buang duplikat NIK (NIK kosong tidak ikut digabung)
+  const seen = new Set();
+  m.anggota = m.anggota.filter(a=>{ if(!a.nik) return true; if(seen.has(a.nik)) return false; seen.add(a.nik); return true; });
+
+  // nama tanpa koma (format kolom Anggota memakai koma sebagai pemisah)
+  m.anggota.forEach((a,i)=>{
+    const n = String(a.nama||'').replace(/\s*,\s*/g,' ').replace(/\s{2,}/g,' ').trim();
+    a.nama = n ? titleNama(n) : ('Anggota '+(i+1));
+    a.golDarah = (typeof normGolDarah === 'function') ? normGolDarah(a.golDarah) : (a.golDarah||'');
+  });
+
+  // kepala keluarga
+  let kepala = cleanNama(m.kepala_keluarga||'').replace(/\s*,\s*/g,' ').replace(/\s{2,}/g,' ').trim();
+  const kk = m.anggota.find(a=>/kepala/i.test(a.status||''));
+  if(!kepala || kepala.length < 4) kepala = kk ? kk.nama : (m.anggota[0] ? m.anggota[0].nama : '');
+  else kepala = titleNama(kepala);
+
+  // alamat lengkap dari kolom Alamat + RT/RW + Desa + Kecamatan
   const alamatParts = [];
-  const reAlamat = /Alamat\s*[:\-]?\s*([^\n]+)/gi;
-  let mA;
-  while((mA = reAlamat.exec(clean)) !== null){
-    const v = cleanField(mA[1]).replace(/^[^A-Za-z0-9]+/,'').trim();
-    if(v && v.length>2 && !alamatParts.includes(v)) alamatParts.push(v);
-  }
-  const rtRw = clean.match(/RT\s*\/?\s*RW\s*[:\-]?\s*(\d{1,3})\s*\/\s*(\d{1,3})/i);
-  const desa = clean.match(/(?:Desa\s*\/\s*Kelurahan|Kelurahan|Desa)\s*[:\-]?\s*([^\n]+)/i);
-  const kec  = clean.match(/Kecamatan\s*[:\-]?\s*([^\n]+)/i);
-  const alamat = [
-    alamatParts.join(', '),
-    rtRw ? ('RT/RW '+rtRw[1]+'/'+rtRw[2]) : '',
-    desa ? ('Desa '+cleanField(desa[1])) : '',
-    kec  ? ('Kec. '+cleanField(kec[1])) : ''
-  ].filter(Boolean).join(', ').slice(0,180);
+  const al = cleanPlace(m.alamatRaw); if(al) alamatParts.push(kkTitle(al));
+  if(m.rt_rw){ const [rt,rw] = m.rt_rw.split('/'); alamatParts.push('RT '+rt+'/RW '+rw); }
+  const ds = cleanPlace(m.desa); if(ds) alamatParts.push('Desa '+kkTitle(ds));
+  const kc = cleanPlace(m.kec); if(kc) alamatParts.push('Kec. '+kkTitle(kc));
 
-  return { no_kk, kepala_keluarga, alamat, anggota };
+  // No. KK: pemungutan suara dari semua hasil baca (hasil kop berhuruf hias berbobot lebih)
+  const votes = {};
+  (m.kkRuns||[]).forEach(r=>{ votes[r.digits] = (votes[r.digits]||0) + (r.w||1); });
+  let kkBest = '', kbs = -1;
+  Object.keys(votes).forEach(k=>{
+    let s = votes[k];
+    if(k.length===16) s += 2;
+    if(k.length===16 && nikPlausible(k)) s += 1;
+    if(refPrefix && k.substr(0,6)===refPrefix) s += 1.5;
+    if(s > kbs){ kbs = s; kkBest = k; }
+  });
+  if(kkBest && kkBest.length!==16) kkBest = repairNikLength(kkBest, refPrefix, []);
+
+  return {
+    no_kk: kkBest,
+    kepala_keluarga: kepala,
+    alamat: alamatParts.join(', ').slice(0,180),
+    rt_rw: m.rt_rw || '',
+    anggota: m.anggota.map(a=>({ nama:a.nama, nik:a.nik, status:a.status, golDarah:a.golDarah||'' }))
+  };
 }
-function cleanField(s){
-  return String(s||'').replace(/[|:_]+/g,' ').replace(/\s{2,}/g,' ').trim();
-}
+
 function toTitleCase(s){
   return String(s||'').toLowerCase().replace(/\b\w/g, c=>c.toUpperCase()).replace(/\bSe\b|\bS\.pd\b/gi, m=>m.toUpperCase());
 }
