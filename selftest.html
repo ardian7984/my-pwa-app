@@ -20,8 +20,9 @@ function flush(){ out.innerHTML = lines.join('\n'); }
 (async function(){
   let code = '';
   try{
-    const res = await fetch('index.html?ts=' + Date.now(), { cache:'no-store' });
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
     const html = await res.text();
+    if(html.indexOf('function kkNamaToksClean') === -1) log('PERINGATAN: salinan index.html tampaknya masih versi lama (fungsi baru tidak ada)', 'bad');
     const OPEN = '<scr' + 'ipt>';
     const CLOSE = '</scr' + 'ipt>';
     const i = html.lastIndexOf(OPEN);
@@ -39,6 +40,9 @@ function flush(){ out.innerHTML = lines.join('\n'); }
     log('SINTAKS index.html: OK', 'ok');
   }catch(e){
     log('SINTAKS index.html: ERROR → ' + e.name + ': ' + e.message, 'bad');
+    const bad = [];
+    code.split('\n').forEach((l, i)=>{ if(/^\s*\./.test(l)) bad.push((i+1) + ': ' + l.trim().slice(0,70)); });
+    if(bad.length) log('  baris diawali titik: ' + bad.slice(0,4).join(' || '), 'bad');
   }
 
   // 2. Ambil bagian pembaca KK saja lalu jalankan.

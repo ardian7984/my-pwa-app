@@ -3,7 +3,7 @@
    perubahan kode ke GitHub. Ini yang memicu HP pengguna membuang cache
    lama dan mengambil file baru.
    ===================================================================== */
-const CACHE_NAME = 'aplikasi-rt-cache-v24';
+const CACHE_NAME = 'aplikasi-rt-cache-v25';
 
 const APP_SHELL = [
   './index.html',
@@ -35,6 +35,11 @@ self.addEventListener('fetch', (event) => {
 
   // File dari luar (CDN/font/library) biarkan lewat jaringan normal browser.
   if (new URL(req.url).origin !== self.location.origin) return;
+
+  // Parameter ?raw=1 = paksa ambil langsung dari server, lewati cache sepenuhnya.
+  // Dipakai halaman uji (selftest.html) supaya yang diuji benar-benar versi terbaru
+  // yang terpasang, bukan salinan lama dari cache.
+  if (req.url.indexOf('raw=1') !== -1) return;
 
   const isPageRequest =
     req.mode === 'navigate' ||
