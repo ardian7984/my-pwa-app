@@ -46,20 +46,40 @@ dan Keluar.
 
 ## Scan Kartu Keluarga
 
-Pembacaan KK dibuat lebih "sensitif" berlapis:
+Pembacaan KK dibuat berlapis, karena KK adalah dokumen paling sulit dibaca
+(font kecil, tabel rapat, NIK 16 digit, dan NIK sering tercetak **di baris
+terpisah di bawah nama** — bukan di kolom yang sama).
 
-1. **Praporses gambar** — diperbesar sampai lebar ±2200 px, dipertajam
-   (unsharp mask), lalu diambang secara **adaptif lokal** (integral image),
-   sehingga foto yang gelap di satu sisi / kena bayangan tetap terbaca.
-2. **Dua tahap OCR** — tahap pertama membaca semua teks; kalau No. KK atau NIK
-   belum lengkap 16 digit, dibaca ulang dengan mode "hanya angka".
-3. **Pembacaan isi yang lebih tahan salah** — deret 16 digit dicari walau
-   terpisah spasi/titik, nama diambil dari kolom sebelum NIK (dengan cadangan
-   kolom sesudahnya), dan alamat digabung dari kolom Alamat + RT/RW + Desa +
-   Kecamatan.
+1. **Praporses gambar** — diperbesar sampai ±2400 px lebar, dipertajam, latarnya
+   diratakan (bayangan/abu-abu jadi putih), lalu garis tabel panjang dihapus.
+   Dihasilkan dua versi: abu-abu berkontras tinggi dan hitam-putih murni.
+2. **Beberapa kali baca** — versi abu-abu (mode blok), lalu versi hitam-putih
+   (mode kolom), lalu gambar diputar 90°/270°/180° bila tidak ada anggota
+   terbaca, lalu mode "hanya angka" untuk deret NIK, lalu bagian kop saja untuk
+   No. KK. Semua hasil digabung; tahap tambahan hanya jalan bila perlu.
+3. **Penyusunan data**
+   - Nama dan NIK yang tercetak di baris berbeda **dipasangkan** (nomor urut,
+     lalu urutan blok).
+   - Jarak antarkolom (2+ spasi) dipakai sebagai penanda batas kolom; tempat
+     lahir, agama, jenis kelamin, dan kata kolom dibuang dari nama.
+   - No. KK dibaca dari kop (termasuk angka berhuruf hias) dengan pemungutan
+     suara; nomor KK tidak bisa lagi tertukar menjadi NIK anggota.
+   - Status hubungan keluarga (Kepala Keluarga/Istri/Anak/…) diambil dari tabel
+     kedua dan dicocokkan per nomor urut, bukan per urutan teks.
+4. **Validasi NIK** — 16 digit, tanggal lahir masuk akal (hari 1–31, perempuan
+   +40), potongan yang terpisah spasi digabung, salah baca O/I/S/B/Z/G
+   diperbaiki, dan NIK dicocokkan dengan kolom tanggal lahir & jenis kelamin.
 
 Hasil scan selalu ditampilkan di formulir untuk **diperiksa dulu** sebelum
 disimpan — angka NIK/No. KK tetap perlu dicek manusia.
+
+### Halaman uji pembaca KK
+
+`selftest.html` menjalankan pembaca KK dengan empat contoh teks OCR (NIK di
+baris terpisah, kolom berjarak ganda, nama+NIK menyatu, dan NIK terpotong +
+salah baca O/I). Buka `/selftest.html` di hosting yang sama; setiap pemeriksaan
+menampilkan PASS/GAGAL. Halaman ini memakai `index.html?raw=1` supaya selalu
+menguji berkas terbaru, bukan salinan dari cache.
 
 ## Menjalankan / deploy
 
