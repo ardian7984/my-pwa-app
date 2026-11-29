@@ -22,9 +22,11 @@ function flush(){ out.innerHTML = lines.join('\n'); }
   try{
     const res = await fetch('index.html?ts=' + Date.now(), { cache:'no-store' });
     const html = await res.text();
-    const i = html.lastIndexOf('<script>');
-    const j = html.indexOf('</script>', i);
-    code = html.slice(i + '<script>'.length, j);
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
     log('index.html: ' + html.length + ' karakter, skrip ' + code.length + ' karakter', 'hdr');
   }catch(e){
     log('GAGAL mengambil index.html: ' + e.message, 'bad');
