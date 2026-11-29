@@ -2526,7 +2526,8 @@ function kkRowInfo(line){
 function kkNamaToksClean(toks, hasDob){
   // toks boleh berupa array kata ATAU satu teks — String(array) akan menempelkan
   // kata dengan koma, jadi array harus ditangani terpisah.
-  let arr = (Array.isArray(toks) ? toks.slice() : String(toks||'').split(/\s+/)).filter(Boolean);
+  let arr = (Array.isArray(toks) ? toks.slice() : String(toks||'').split(/\s+/))
+    .filter(Boolean)
     .filter(t=>!/^(LAKI|LAKI-LAKI|PEREMPUAN|WANITA|ISLAM|KRISTEN|KATOLIK|KATHOLIK|HINDU|BUDHA|BUDDHA|KONGHUCU|WNI|WNA|KAWIN|TERCATAT|BELUM|CERAI|HIDUP|MATI|TAHU|TIDAK)$/i.test(t));
   if(hasDob){
     let strip = 0;
