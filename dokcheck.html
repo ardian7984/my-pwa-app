@@ -188,7 +188,7 @@ function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t)
   const imgsUji = [];
   const bodyUji = htmlToWordML(sampleHTML, imgsUji);
   log((imgsUji.length === 1 ? 'PASS' : 'GAGAL') + ' gambar kop terdaftar (' + imgsUji.length + ' gambar)', imgsUji.length === 1 ? 'ok':'bad');
-  log((/<w:drawing>/.test(bodyUji) ? 'PASS' : 'GAGAL') + ' ada <w:drawing> (gambar) di document.xml', /<w:drawing>/.test(bodyUji) ? 'ok':'bad');
+  log((/<w:drawing>/.test(bodyUji) ? 'PASS' : 'GAGAL') + ' ada &lt;w:drawing&gt; (gambar) di document.xml', /<w:drawing>/.test(bodyUji) ? 'ok':'bad');
   log((/r:embed="rIdImg1"/.test(bodyUji) ? 'PASS' : 'GAGAL') + ' gambar memakai relasi rIdImg1', /r:embed="rIdImg1"/.test(bodyUji) ? 'ok':'bad');
   log((/<w:vAlign w:val="center"\/>/.test(bodyUji) ? 'PASS' : 'GAGAL') + ' logo rata tengah di kolom kiri', /<w:vAlign w:val="center"\/>/.test(bodyUji) ? 'ok':'bad');
   log((/<w:tblBorders><w:bottom w:val="double"/.test(bodyUji) ? 'PASS' : 'GAGAL') + ' kop = tabel dengan garis ganda di bawah', /<w:tblBorders><w:bottom w:val="double"/.test(bodyUji) ? 'ok':'bad');
