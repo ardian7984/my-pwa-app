@@ -171,9 +171,10 @@ function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t)
   log('', null);
   log('== Uji tombol Cetak / PDF', 'hdr');
   const pStart = code.indexOf('let PRINT_TITLE_BEFORE = null;');
-  const pEnd = code.indexOf('</scr' + 'ipt>', pStart);
-  if(pStart < 0 || pEnd < 0){
-    log((pStart<0 ? 'GAGAL' : 'PASS') + ' bagian fungsi cetak ditemukan (mulai=' + pStart + ')', pStart<0 ? 'bad':'ok');
+  // Fungsi cetak ada di akhir skrip; di dalam `code` tidak ada tag penutup lagi.
+  const pEnd = code.length;
+  if(pStart < 0){
+    log('GAGAL bagian fungsi cetak tidak ditemukan (mulai=' + pStart + ')', 'bad');
   }else{
     const printSrc = code.slice(pStart, pEnd);
     const area = document.createElement('div');
