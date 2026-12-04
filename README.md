@@ -96,6 +96,11 @@ salah baca O/I). Buka `/selftest.html` di hosting yang sama; setiap pemeriksaan
 menampilkan PASS/GAGAL. Halaman ini memakai `index.html?raw=1` supaya selalu
 menguji berkas terbaru, bukan salinan dari cache.
 
+`dokcheck.html` menguji pembuat file Word (.docx): struktur ZIP, CRC tiap entri,
+keabsahan XML `word/document.xml`, dan apakah isi surat (kop, nomor, tabel NIK,
+bold, garis bawah, ukuran A4) benar-benar ikut tertulis. Semua pemeriksaan harus
+PASS.
+
 ## Menjalankan / deploy
 
 Buka `index.html` lewat hosting statis apa pun (GitHub Pages, Netlify, dsb).
