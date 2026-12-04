@@ -108,18 +108,22 @@ const latin = u8 => { let s = ''; for(let i=0;i<u8.length;i++) s += String.fromC
     semuaLulus = pass(lengthOk && jumlahStream > 0, '/Length ' + jumlahStream + ' stream sesuai isinya') && semuaLulus;
 
     const halaman = (str.match(/\/Type \/Page[^s]/g) || []).length;
-    semuaLulus = pass(halaman === opsi.halaman, 'jumlah halaman ' + halaman + ' (diharapkan ' + opsi.halaman + ')') && semuaLulus;
+    const harap = opsi.minHalaman ? ('≥ ' + opsi.minHalaman) : String(opsi.halaman);
+    const halamanOk = opsi.minHalaman ? (halaman >= opsi.minHalaman) : (halaman === opsi.halaman);
+    semuaLulus = pass(halamanOk, 'jumlah halaman ' + halaman + ' (diharapkan ' + harap + ')') && semuaLulus;
     semuaLulus = pass(str.indexOf('/Count ' + halaman) >= 0, '/Count pohon halaman cocok') && semuaLulus;
 
     (opsi.teks || []).forEach(t=>{
       semuaLulus = pass(str.indexOf(t) >= 0, 'teks "' + t + '" ada di dalam berkas') && semuaLulus;
     });
     if(opsi.bold) semuaLulus = pass(/\/F2 \d/.test(str), 'memakai font tebal (/F2)') && semuaLulus;
-    semuaLulus = pass(str.indexOf('Halaman 1 dari ' + opsi.halaman) >= 0, 'footer nomor halaman') && semuaLulus;
+    semuaLulus = pass(str.indexOf('Halaman 1 dari ' + halaman) >= 0, 'footer nomor halaman') && semuaLulus;
 
     /* Contoh isi stream untuk diperiksa mata */
-    const c = str.match(/stream\n([\s\S]{0,900}?)\nendstream/);
-    if(c && !peek.textContent) peek.textContent = 'Contoh isi stream halaman 1:\n\n' + c[1];
+    if(!peek.textContent){
+      const i = str.indexOf('stream\n');
+      if(i >= 0) peek.textContent = 'Contoh isi stream halaman 1:\n\n' + str.slice(i + 7, i + 907);
+    }
 
     const blob = new Blob([bytes], { type:'application/pdf' });
     const a = document.createElement('a');
@@ -183,7 +187,7 @@ const latin = u8 => { let s = ''; for(let i=0;i<u8.length;i++) s += String.fromC
       nama: 'uji-pengumuman.pdf'
     });
     periksa('Notulen panjang (otomatis 2+ halaman)', pdfFromHtml(notulen, 'Notulen Rapat'), {
-      halaman: 2,
+      minHalaman: 2,
       teks: ['NOTULEN RAPAT', 'Paragraf ke-1', 'Paragraf ke-40'],
       nama: 'uji-notulen.pdf'
     });

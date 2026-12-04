@@ -4100,13 +4100,37 @@ function pdfWriteRuns(doc, atoms, o){
     }
     if(!line.length){ line = []; lineW = 0; return; }
     doc.need(lineH);
-    const y = doc.current.y;
-    let x = PDF_PT.ML;
-    if(o.align === 'center') x = PDF_PT.ML + (maxW - lineW) / 2;
-    else if(o.align === 'right') x = PDF_PT.ML + (maxW - lineW);
+    // Kata bergaya sama digabung jadi satu rangkaian, lalu ditulis sebagai satu
+    // Tj. Teks di dalam PDF jadi utuh saat disalin/dicari ("SURAT PENGANTAR",
+    // bukan potongan kata terpisah), dan berkasnya lebih kecil.
+    const runs = [];
     line.forEach(w=>{
-      if(!w.sp) doc.textAt(w.t, x, y, size, w.b, w.u);
-      x += pdfTextWidth(w.t, size, w.b);
+      const gaya = (w.b ? 'b' : 'n') + (w.u ? 'u' : '');
+      const akhir = runs[runs.length - 1];
+      if(akhir && akhir.gaya === gaya) akhir.text += w.t;
+      else runs.push({ text: w.t, gaya, b: !!w.b, u: !!w.u });
+    });
+    runs.forEach(r=>{ r.w = pdfTextWidth(r.text, size, r.b); });
+    const lebar = runs.reduce((s, r)=> s + r.w, 0);
+    const y = PDF_PT.H - doc.current.y;
+    let x = PDF_PT.ML;
+    if(o.align === 'center') x = PDF_PT.ML + (maxW - lebar) / 2;
+    else if(o.align === 'right') x = PDF_PT.ML + (maxW - lebar);
+    let ops = 'BT 1 0 0 1 ' + x.toFixed(2) + ' ' + y.toFixed(2) + ' Tm';
+    let font = '';
+    const garisBawah = [];
+    runs.forEach(r=>{
+      const f = r.b ? 'F2' : 'F1';
+      if(f !== font){ ops += ' /' + f + ' ' + size + ' Tf'; font = f; }
+      ops += ' (' + pdfEsc(r.text) + ') Tj';
+      if(r.u) garisBawah.push([x, x + r.w]);
+      x += r.w;
+    });
+    ops += ' ET';
+    doc.current.ops.push(ops);
+    garisBawah.forEach(([x1, x2])=>{
+      doc.current.ops.push('0.7 w 0 G ' + x1.toFixed(2) + ' ' + (y - 1.8).toFixed(2)
+        + ' m ' + x2.toFixed(2) + ' ' + (y - 1.8).toFixed(2) + ' l S');
     });
     doc.current.y += lineH;
     line = []; lineW = 0;
