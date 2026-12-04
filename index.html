@@ -1172,8 +1172,9 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div id="undangan-canvas-wrap" style="border-radius:16px; overflow:hidden; border:1px solid var(--line);"></div>
     <div class="letter-page" id="undangan-letter-wrap" style="display:none;"></div>
     <div class="btn-row" id="undangan-poster-actions" style="margin-top:16px;">
+      <button class="btn btn-primary" onclick="printPosterUndangan()">🖨️ Cetak / PDF</button>
       <button class="btn btn-outline" onclick="shareUndanganWA()">💬 Bagikan ke WA</button>
-      <button class="btn btn-primary" onclick="downloadUndangan()">⬇️ Simpan gambar</button>
+      <button class="btn btn-outline" onclick="downloadUndangan()">⬇️ Simpan gambar</button>
     </div>
     <div class="btn-row" id="undangan-letter-actions" style="margin-top:16px; display:none;">
       <button class="btn btn-primary" onclick="printSuratUndangan()">🖨️ Cetak / PDF</button>
@@ -4068,10 +4069,15 @@ function htmlToWordML(html){
     const align = /text-align\s*:\s*center/i.test(st) ? 'center'
                 : (/text-align\s*:\s*right/i.test(st) ? 'right' : (forceAlign || ''));
     const bold = /font-weight\s*:\s*(bold|[6-9]00)/i.test(st);
+    const khas = {
+      b: bold,
+      u: /text-decoration\s*:[^;]*underline/i.test(st),
+      i: /font-style\s*:\s*italic/i.test(st)
+    };
     const ppr = ['<w:spacing w:before="40" w:after="40"/>'];
     if(align) ppr.push('<w:jc w:val="' + align + '"/>');
     if(bold) ppr.push('<w:rPr><w:b/></w:rPr>');
-    const runs = inlineRuns(el, { b: bold });
+    const runs = inlineRuns(el, khas);
     return '<w:p><w:pPr>' + ppr.join('') + '</w:pPr>' + runs + '</w:p>';
   };
   const table = el => {
@@ -4885,6 +4891,21 @@ async function downloadUndangan(){
     link.href = canvas.toDataURL('image/png');
     link.click();
   }catch(e){ console.error(e); toast('Gagal membuat gambar'); }
+}
+/* Poster undangan Caos Pemut berupa gambar — untuk cetak/PDF dimasukkan ke
+   halaman A4 (poster A4 dulu baru dicetak), jadi hasilnya tetap rapi. */
+async function printPosterUndangan(){
+  toast('Menyiapkan pratinjau cetak...');
+  try{
+    const canvas = await renderUndanganToCanvas();
+    const img = '<div style="text-align:center;">'
+      + '<img src="' + canvas.toDataURL('image/png') + '" style="width:100%;max-width:180mm;height:auto;">'
+      + '</div>';
+    printHTMLContent('Undangan Kumpulan', img);
+  }catch(e){
+    console.error(e);
+    toast('Gagal menyiapkan cetak — pakai "Simpan gambar" lalu cetak dari Galeri');
+  }
 }
 async function shareUndanganWA(){
   toast('Menyiapkan gambar...');

@@ -3,7 +3,7 @@
    perubahan kode ke GitHub. Ini yang memicu HP pengguna membuang cache
    lama dan mengambil file baru.
    ===================================================================== */
-const CACHE_NAME = 'aplikasi-rt-cache-v28';
+const CACHE_NAME = 'aplikasi-rt-cache-v29';
 
 const APP_SHELL = [
   './index.html',
