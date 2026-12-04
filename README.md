@@ -53,7 +53,9 @@ Setiap dokumen punya tombol yang sama:
 - **📄 Unduh Word (.docx)** — file Word asli dibuat **di HP sendiri, tanpa
   internet** (ZIP + WordprocessingML ditulis langsung oleh aplikasi), jadi bisa
   dibuka, **diimpor**, dan diedit di Microsoft Word, WPS, atau Google Docs.
-  Kop surat ikut sebagai teks berkop (garis ganda), logo gambar tidak disertakan.
+  Kop surat ikut persis: **logo RT di kiri**, teks rata tengah, **aksara Jawa**
+  sebagai gambar di antara nama kelurahan dan nama RT, serta garis ganda di
+  bawah kop (gambar disimpan di dalam paket `.docx` pada `word/media/`).
 - **💬 Kirim ke WA** — teks rapi siap ditempel/dikirim ke grup warga.
 
 Pengumuman sekarang punya pratinjau sendiri (kop surat + isi + tanda tangan),

@@ -117,6 +117,13 @@ const latin = u8 => { let s = ''; for(let i=0;i<u8.length;i++) s += String.fromC
       semuaLulus = pass(str.indexOf(t) >= 0, 'teks "' + t + '" ada di dalam berkas') && semuaLulus;
     });
     if(opsi.bold) semuaLulus = pass(/\/F2 \d/.test(str), 'memakai font tebal (/F2)') && semuaLulus;
+    if(opsi.gambar){
+      semuaLulus = pass(/\/Subtype \/Image/.test(str), 'ada objek gambar (/Subtype /Image)') && semuaLulus;
+      semuaLulus = pass(/\/Filter \/DCTDecode/.test(str), 'gambar disimpan sebagai JPEG (/DCTDecode)') && semuaLulus;
+      semuaLulus = pass(/\/Im1 Do/.test(str), 'logo ditempatkan di halaman (/Im1 Do)') && semuaLulus;
+      semuaLulus = pass(/\/Im2 Do/.test(str), 'aksara Jawa ditempatkan di halaman (/Im2 Do)') && semuaLulus;
+      semuaLulus = pass(/\/XObject << \/Im1 \d+ 0 R \/Im2 \d+ 0 R >>/.test(str), 'halaman mendaftarkan kedua gambar') && semuaLulus;
+    }
     semuaLulus = pass(str.indexOf('Halaman 1 dari ' + halaman) >= 0, 'footer nomor halaman') && semuaLulus;
 
     /* Contoh isi stream untuk diperiksa mata */
@@ -138,8 +145,34 @@ const latin = u8 => { let s = ''; for(let i=0;i<u8.length;i++) s += String.fromC
   const kop = '<div class="letter-kop" style="display:flex;align-items:center;gap:14px;text-align:center;">'
     + '<img src="data:image/png;base64,AAA" style="width:64px;height:64px;">'
     + '<div style="flex:1;"><p class="rt-name" style="margin:0;">KELURAHAN KEPEK</p>'
+    + '<img src="data:image/png;base64,BBB" style="height:20px;margin:2px 0;">'
     + '<p class="rt-name" style="margin:0;">RUKUN TETANGGA 01</p>'
     + '<p class="rt-addr" style="margin:2px 0 0;">JL. JAMBU, KEPEK, WONOSARI 55813</p></div></div>';
+
+  /* Aset gambar tiruan (pengganti logo RT & aksara Jawa) supaya jalur gambar
+     di mesin PDF ikut diuji: harus muncul objek /Subtype /Image + /DCTDecode. */
+  function buatAsetUji(warna, w, h){
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = warna; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#FFFFFF'; g.fillRect(Math.round(w/4), Math.round(h/4), Math.round(w/2), Math.round(h/2));
+    const jpeg = c.toDataURL('image/jpeg', 0.9);
+    const bin = atob(jpeg.slice(jpeg.indexOf(',') + 1));
+    const bytes = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+    return { bytes, w, h, aspect: w / h };
+  }
+  try{
+    const asetLogo = buatAsetUji('#0E9F6E', 96, 96);
+    const asetAksara = buatAsetUji('#B45309', 260, 40);
+    DOC_ASSET_BY_SRC['data:image/png;base64,AAA'] = asetLogo;
+    DOC_ASSET_BY_SRC['data:image/png;base64,BBB'] = asetAksara;
+    log('Aset gambar uji disiapkan (logo 96x96, aksara 260x40)', 'ok');
+  }catch(e){
+    log('GAGAL menyiapkan aset gambar uji: ' + e.message, 'bad');
+    semuaLulus = false;
+  }
 
   const surat = kop
     + '<p style="text-align:center;font-weight:700;text-decoration:underline;margin:16px 0 2px;">SURAT PENGANTAR</p>'
@@ -175,10 +208,11 @@ const latin = u8 => { let s = ''; for(let i=0;i<u8.length;i++) s += String.fromC
   log('', null);
   log('== Uji berkas PDF', 'hdr');
   try{
-    periksa('Surat Pengantar', pdfFromHtml(surat, 'Surat Pengantar'), {
+    periksa('Surat Pengantar (kop: logo + aksara Jawa)', pdfFromHtml(surat, 'Surat Pengantar'), {
       halaman: 1,
       teks: ['SURAT PENGANTAR', 'Nomor: 001/SP-RT01/XI/2026', 'SUNARDI, SE.', '3174011203800004', 'Pembuatan KTP'],
       bold: true,
+      gambar: true,
       nama: 'uji-surat.pdf'
     });
     periksa('Pengumuman (isi multi-baris)', pdfFromHtml(pengumuman, 'Pengumuman'), {

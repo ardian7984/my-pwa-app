@@ -3993,8 +3993,60 @@ function pdfTextWidth(text, size, bold){
   return w;
 }
 
+/* ---- Aset gambar dokumen: logo RT & aksara Jawa ----
+   PDF dan Word memakai gambar yang sama dengan yang tampil di kop surat layar.
+   PNG (yang punya bagian transparan) diubah sekali menjadi JPEG saat aplikasi
+   dibuka, supaya pembuatan dokumen tetap berjalan seketika saat tombol ditekan
+   — tanpa menunggu gambar dimuat lagi. */
+const DOC_ASSETS = { logo:null, aksara:null };
+const DOC_ASSET_BY_SRC = {};
+function docLoadAsset(dataUrl, pxWidth, slot){
+  return new Promise(resolve=>{
+    if(!dataUrl) return resolve(null);
+    const img = new Image();
+    img.onload = ()=>{
+      try{
+        const lebarAsli = img.naturalWidth || img.width || (pxWidth || 300);
+        const tinggiAsli = img.naturalHeight || img.height || lebarAsli;
+        const w = Math.max(32, Math.min(pxWidth || 300, lebarAsli));
+        const h = Math.max(8, Math.round(w * (tinggiAsli / lebarAsli)));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';          // JPEG tidak mendukung transparan
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const jpeg = c.toDataURL('image/jpeg', 0.92);
+        const bin = atob(jpeg.slice(jpeg.indexOf(',') + 1));
+        const bytes = new Uint8Array(bin.length);
+        for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+        const asset = { bytes, w, h, aspect: w / h, slot };
+        DOC_ASSET_BY_SRC[String(dataUrl).slice(0, 120)] = asset;
+        resolve(asset);
+      }catch(e){ console.warn('Aset dokumen gagal disiapkan', e); resolve(null); }
+    };
+    img.onerror = ()=> resolve(null);
+    img.src = dataUrl;
+  });
+}
+function docAssetForSrc(src){
+  const s = String(src || '');
+  return DOC_ASSET_BY_SRC[s.slice(0, 120)] || DOC_ASSET_BY_SRC[s] || null;
+}
+async function docSiapkanAset(){
+  try{
+    if(!DOC_ASSETS.logo && typeof LOGO_SRC !== 'undefined'){
+      DOC_ASSETS.logo = await docLoadAsset(LOGO_SRC, 260, 'logo');
+    }
+    if(!DOC_ASSETS.aksara && typeof AKSARA_JAWA_SRC !== 'undefined'){
+      DOC_ASSETS.aksara = await docLoadAsset(AKSARA_JAWA_SRC, 620, 'aksara');
+    }
+  }catch(e){ console.warn('Aset dokumen tidak siap', e); }
+}
+
 function PdfDoc(){
   this.pages = [];
+  this.images = [];
   this.current = null;
   this.newPage();
 }
@@ -4023,6 +4075,18 @@ PdfDoc.prototype.line = function(x1, y1, x2, y2, width){
   this.current.ops.push((width || 0.7) + ' w 0 G ' + x1.toFixed(2) + ' ' + (PDF_PT.H - y1).toFixed(2)
     + ' m ' + x2.toFixed(2) + ' ' + (PDF_PT.H - y2).toFixed(2) + ' l S');
 };
+PdfDoc.prototype.imageName = function(asset){
+  let i = this.images.indexOf(asset);
+  if(i < 0){ this.images.push(asset); i = this.images.length - 1; }
+  return 'Im' + (i + 1);
+};
+PdfDoc.prototype.drawImage = function(asset, x, yTop, w, h){
+  if(!asset || !asset.bytes) return;
+  const name = this.imageName(asset);
+  const y = PDF_PT.H - yTop - h;
+  this.current.ops.push('q ' + w.toFixed(2) + ' 0 0 ' + h.toFixed(2) + ' '
+    + x.toFixed(2) + ' ' + y.toFixed(2) + ' cm /' + name + ' Do Q');
+};
 PdfDoc.prototype.finish = function(title){
   const pages = this.pages;
   const n = pages.length || 1;
@@ -4034,21 +4098,32 @@ PdfDoc.prototype.finish = function(title){
       + (PDF_PT.MB - 26).toFixed(2) + ' Tm (' + pdfEsc(s) + ') Tj ET 0 g');
   });
 
-  const objs = [];
+  /* Objek PDF: katalog, pohon halaman, tiap halaman + stream-nya, dua font,
+     objek judul, lalu gambar (logo kop & aksara Jawa) sebagai XObject JPEG. */
+  const imgs = this.images;
   const font1 = 3 + 2 * n;
   const font2 = font1 + 1;
+  let next = font2 + 1;
+  const infoId = pdfClean(title) ? next++ : 0;
+  const imgIds = imgs.map(()=> next++);
+  const xobj = imgs.length
+    ? ' /XObject << ' + imgs.map((_, i)=> '/Im' + (i + 1) + ' ' + imgIds[i] + ' 0 R').join(' ') + ' >>'
+    : '';
+
+  const objs = [];
   objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
   objs[2] = '<< /Type /Pages /Kids ['
     + pages.map((_, i)=> (3 + i) + ' 0 R').join(' ') + '] /Count ' + n + ' >>';
   pages.forEach((pg, i)=>{
     objs[3 + i] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '
       + PDF_PT.W + ' ' + PDF_PT.H + '] /Resources << /Font << /F1 ' + font1
-      + ' 0 R /F2 ' + font2 + ' 0 R >> >> /Contents ' + (3 + n + i) + ' 0 R >>';
+      + ' 0 R /F2 ' + font2 + ' 0 R >>' + xobj + ' >> /Contents ' + (3 + n + i) + ' 0 R >>';
     objs[3 + n + i] = { stream: pg.ops.join('\n') };
   });
   objs[font1] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   objs[font2] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
-  if(pdfClean(title)) objs[font2 + 1] = '<< /Title (' + pdfEsc(title) + ') /Producer (Aplikasi RT) >>';
+  if(infoId) objs[infoId] = '<< /Title (' + pdfEsc(title) + ') /Producer (Aplikasi RT) >>';
+  imgs.forEach((asset, i)=>{ objs[imgIds[i]] = { image: asset }; });
 
   const parts = [];
   let offset = 0;
@@ -4062,6 +4137,13 @@ PdfDoc.prototype.finish = function(title){
     offsets[i] = offset;
     if(typeof o === 'string'){
       putStr(i + ' 0 obj\n' + o + '\nendobj\n');
+    } else if(o.image){
+      const im = o.image;
+      putStr(i + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + im.w
+        + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '
+        + im.bytes.length + ' >>\nstream\n');
+      put(im.bytes);
+      putStr('\nendstream\nendobj\n');
     } else {
       const body = o.stream;
       const len = pdfLatin1(body).length;
@@ -4076,7 +4158,8 @@ PdfDoc.prototype.finish = function(title){
     xref += String(offsets[i] || 0).padStart(10, '0') + ' 00000 n \n';
   }
   putStr(xref);
-  putStr('trailer\n<< /Size ' + objs.length + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
+  putStr('trailer\n<< /Size ' + objs.length + ' /Root 1 0 R'
+    + (infoId ? ' /Info ' + infoId + ' 0 R' : '') + ' >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
   return pdfCat(parts);
 };
 
@@ -4167,6 +4250,26 @@ function pdfRenderBlocks(doc, blocks){
       doc.line(PDF_PT.ML, y, PDF_PT.W - PDF_PT.MR, y, 1.4);
       doc.line(PDF_PT.ML, y + 2.6, PDF_PT.W - PDF_PT.MR, y + 2.6, 0.5);
       doc.current.y += 12;
+      return;
+    }
+    if(b.type === 'koplogo'){
+      // Logo RT di kiri kop, persis seperti tampilan di layar.
+      doc.need(60);
+      const h = b.h || 48;
+      const w = Math.min(64, h * (b.asset.aspect || 1));
+      doc.drawImage(b.asset, PDF_PT.ML, doc.current.y + 6, w, h);
+      return;
+    }
+    if(b.type === 'img'){
+      const h = b.h || 15;
+      const maxW = PDF_PT.W - PDF_PT.ML - PDF_PT.MR;
+      const w = Math.min(maxW, h * (b.asset.aspect || 1));
+      doc.need(h + 6);
+      let x = PDF_PT.ML;
+      if(b.align === 'center') x = PDF_PT.ML + (maxW - w) / 2;
+      else if(b.align === 'right') x = PDF_PT.W - PDF_PT.MR - w;
+      doc.drawImage(b.asset, x, doc.current.y, w, h);
+      doc.current.y += h + 4;
       return;
     }
     if(b.type === 'table'){ pdfRenderTable(doc, b); return; }
@@ -4267,7 +4370,7 @@ function pdfWalkBlock(el, ctx, out){
     }
     if(n.nodeType !== 1) return;
     const tag = n.tagName.toUpperCase();
-    if(tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IMG') return;
+    if(tag === 'SCRIPT' || tag === 'STYLE') return;
     if(tag === 'BR'){ out.push({ type:'break' }); return; }
     if(tag === 'HR'){ out.push({ type:'rule' }); return; }
 
@@ -4275,10 +4378,25 @@ function pdfWalkBlock(el, ctx, out){
     const cls = n.getAttribute('class') || '';
     const align = (pdfCssProp(style,'text-align') || ctx.align || 'left').toLowerCase();
 
+    if(tag === 'IMG'){
+      // Gambar yang dikenal (logo RT / aksara Jawa) ikut dicetak apa adanya.
+      const asset = docAssetForSrc(n.getAttribute('src'));
+      if(!asset) return;
+      const hs = parseFloat(pdfCssProp(style,'height'));
+      out.push({ type:'img', asset, h: hs ? Math.max(8, Math.min(80, hs * 0.75)) : 15, align });
+      return;
+    }
     if(/letter-kop/.test(cls)){
+      // Kop: logo RT di kiri + teks rata tengah (aksara Jawa ikut gambar).
+      const logoImg = n.querySelector('img');
+      const logo = logoImg ? docAssetForSrc(logoImg.getAttribute('src')) : null;
+      if(logo) out.push({ type:'koplogo', asset: logo, h: 48 });
       const inner = [];
       pdfWalkBlock(n, { align:'center', size: ctx.size }, inner);
-      inner.forEach(x=>out.push(x));
+      inner.forEach(x=>{
+        if(x.type === 'img' && x.asset === logo) return;
+        out.push(x);
+      });
       out.push({ type:'double' });
       return;
     }
@@ -4433,7 +4551,7 @@ function zipStoreArchive(files){
   const parts = [], centrals = [];
   let offset = 0;
   files.forEach(f=>{
-    const data = enc(f.text);
+    const data = f.bytes ? f.bytes : enc(f.text);
     const name = enc(f.name);
     const crc = zipCrc32(data);
     const local = u8cat([
@@ -4458,11 +4576,39 @@ function zipStoreArchive(files){
 }
 
 /* ---- HTML dokumen → WordprocessingML (subset yang dipakai aplikasi ini) ---- */
-function htmlToWordML(html){
+function htmlToWordML(html, imgsOut){
   const doc = new DOMParser().parseFromString('<div id="docx-root">' + html + '</div>', 'text/html');
   const root = doc.getElementById('docx-root');
   if(!root) return '<w:p/>';
   const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  /* ---- gambar (logo kop & aksara Jawa) ----
+     Setiap gambar dicatat sekali di daftar `imgs`; berkas JPEG-nya nanti ikut
+     dimasukkan ke dalam paket .docx (word/media/…) beserta relasinya. */
+  const imgs = imgsOut || [];
+  const imageRel = asset => {
+    let i = imgs.findIndex(x => x.bytes === asset.bytes);
+    if(i < 0){ imgs.push({ bytes: asset.bytes, w: asset.w, h: asset.h }); i = imgs.length - 1; }
+    return 'rIdImg' + (i + 1);
+  };
+  const imageRun = (asset, ptHeight, maxPtWidth) => {
+    const h = ptHeight;
+    let w = h * (asset.aspect || 1);
+    if(maxPtWidth && w > maxPtWidth) w = maxPtWidth;
+    const cx = Math.round(w * 12700), cy = Math.round(h * 12700);
+    const n = imgs.length + 1;
+    const rid = imageRel(asset);
+    return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"'
+      + ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
+      + '<wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:docPr id="' + n + '" name="Gambar' + n + '"/>'
+      + '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+      + '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+      + '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+      + '<pic:nvPicPr><pic:cNvPr id="' + n + '" name="Gambar' + n + '"/><pic:cNvPicPr/></pic:nvPicPr>'
+      + '<pic:blipFill><a:blip r:embed="' + rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+      + '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>'
+      + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+      + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+  };
   const rPr = fmt => {
     const p = [];
     if(fmt.b) p.push('<w:b/>');
@@ -4530,6 +4676,54 @@ function htmlToWordML(html){
       + '<w:insideV w:val="single" w:sz="6" w:color="9A9A9A"/></w:tblBorders>';
     return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders + '</w:tblPr>' + body + '</w:tbl><w:p/>';
   };
+  /* Kop surat untuk Word: tabel 2 kolom tanpa garis (kiri logo, kanan teks
+     rata tengah) dengan garis GANDA di bawahnya — meniru tampilan di layar. */
+  const kopTable = el => {
+    const logoImg = el.querySelector('img');
+    const logo = logoImg ? docAssetForSrc(logoImg.getAttribute('src')) : null;
+    let isi = '';
+    const walk = node => {
+      node.childNodes.forEach(n=>{
+        if(n.nodeType !== 1) return;
+        const t = n.tagName.toLowerCase();
+        if(t === 'img'){
+          if(n === logoImg) return;                 // logo sudah di kolom kiri
+          const a = docAssetForSrc(n.getAttribute('src'));
+          if(a) isi += '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/></w:pPr>'
+            + imageRun(a, 15, 300) + '</w:p>';
+          return;
+        }
+        if(t === 'p'){
+          const txt = String(n.textContent || '').replace(/\s+/g,' ').trim();
+          if(!txt) return;
+          const nama = /rt-name/.test(n.className || '');
+          const sz = nama ? 24 : 20;                // 12pt / 10pt (setengah poin)
+          const tebal = nama ? '<w:b/>' : '';
+          isi += '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/>'
+            + '<w:rPr>' + tebal + '<w:sz w:val="' + sz + '"/></w:rPr></w:pPr>'
+            + '<w:r><w:rPr>' + tebal + '<w:sz w:val="' + sz + '"/></w:rPr>'
+            + '<w:t xml:space="preserve">' + esc(txt) + '</w:t></w:r></w:p>';
+          return;
+        }
+        walk(n);
+      });
+    };
+    walk(el);
+    if(!isi) isi = '<w:p/>';
+    const logoCell = logo
+      ? '<w:tc><w:tcPr><w:tcW w:w="1600" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>'
+        + '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/></w:pPr>'
+        + imageRun(logo, 48, 90) + '</w:p></w:tc>'
+      : '';
+    const isiW = logo ? 8606 : 10206;
+    return '<w:tbl><w:tblPr><w:tblW w:w="10206" w:type="dxa"/><w:jc w:val="center"/>'
+      + '<w:tblBorders><w:bottom w:val="double" w:sz="6" w:space="1" w:color="111111"/></w:tblBorders>'
+      + '<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+      + '<w:tblGrid>' + (logo ? '<w:gridCol w:w="1600"/><w:gridCol w:w="8606"/>' : '<w:gridCol w:w="10206"/>') + '</w:tblGrid>'
+      + '<w:tr>' + logoCell
+      + '<w:tc><w:tcPr><w:tcW w:w="' + isiW + '" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>' + isi + '</w:tc>'
+      + '</w:tr></w:tbl>';
+  };
   const BLOK = ['p','h1','h2','h3','h4','pre','div','li','td','blockquote'];
   function blockChildren(parent, forceAlign){
     let s = '';
@@ -4547,13 +4741,9 @@ function htmlToWordML(html){
         const kelas = String(n.className || '');
         const hasBlock = Array.from(n.children).some(c => BLOK.includes(c.tagName.toLowerCase()) || c.tagName.toLowerCase()==='table');
         if(hasBlock){
-          // Kop surat: garis ganda di bawah kop, isinya tetap ditulis & bisa diedit.
-          if(/letter-kop/.test(kelas)){
-            s += '<w:p><w:pPr><w:pBdr><w:bottom w:val="double" w:sz="6" w:color="111111"/></w:pBdr>'
-              + '<w:spacing w:after="120"/></w:pPr></w:p>';
-            s += blockChildren(n, 'center');
-            return;
-          }
+          // Kop surat: logo RT di kiri + teks (dan aksara Jawa) rata tengah,
+          // dengan garis ganda di bawah kop — sama seperti di layar & di PDF.
+          if(/letter-kop/.test(kelas)){ s += kopTable(n); return; }
           s += blockChildren(n, forceAlign);
           return;
         }
@@ -4567,18 +4757,23 @@ function htmlToWordML(html){
   return blockChildren(root) || '<w:p/>';
 }
 function buildDocxBlob(bodyHTML){
+  const imgs = [];
+  const bodyXml = htmlToWordML(bodyHTML, imgs);
+  const hasImg = imgs.length > 0;
   const documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-    + htmlToWordML(bodyHTML)
+    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'
+    + bodyXml
     + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
     + '<w:pgMar w:top="963" w:right="850" w:bottom="963" w:left="850" w:header="0" w:footer="0" w:gutter="0"/>'
     + '</w:sectPr></w:body></w:document>';
-  return zipStoreArchive([
+  const parts = [
     { name:'[Content_Types].xml', text:
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
       + '<Default Extension="xml" ContentType="application/xml"/>'
+      + (hasImg ? '<Default Extension="jpeg" ContentType="image/jpeg"/>' : '')
       + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
       + '</Types>' },
     { name:'_rels/.rels', text:
@@ -4587,7 +4782,18 @@ function buildDocxBlob(bodyHTML){
       + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
       + '</Relationships>' },
     { name:'word/document.xml', text: documentXml }
-  ]);
+  ];
+  if(hasImg){
+    parts.push({ name:'word/_rels/document.xml.rels', text:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + imgs.map((_, i)=> '<Relationship Id="rIdImg' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image' + (i + 1) + '.jpeg"/>').join('')
+      + '</Relationships>' });
+    imgs.forEach((im, i)=>{
+      parts.push({ name:'word/media/image' + (i + 1) + '.jpeg', bytes: im.bytes });
+    });
+  }
+  return zipStoreArchive(parts);
 }
 function downloadDocxFromHTML(filename, bodyHTML){
   try{
@@ -6112,6 +6318,11 @@ function toggleRiwayatLaporan(elId){
 
 /* ============ INIT ============ */
 initAuth();
+
+/* Gambar kop surat (logo RT + aksara Jawa) disiapkan SEKALI saat aplikasi
+   dibuka, supaya PDF & Word bisa memuatnya seketika tanpa menunggu muat ulang. */
+if(document.readyState === 'complete') setTimeout(docSiapkanAset, 0);
+else window.addEventListener('load', ()=> setTimeout(docSiapkanAset, 0));
 
 /* ============ PWA: SERVICE WORKER (install, offline & auto-update) ============ */
 if('serviceWorker' in navigator){
