@@ -5711,25 +5711,23 @@ function printHTMLContent(title, content){
   PRINT_TITLE_BEFORE = document.title;
   area.innerHTML = '<div class="letter-page">' + content + '</div>';
   document.title = title || 'Dokumen RT';
-  let done = false;
+  // Hitung tata letak dulu supaya isi dokumen sudah ada saat dialog cetak dibuka.
+  void area.offsetHeight;
   const restore = ()=>{
     document.title = PRINT_TITLE_BEFORE || 'Aplikasi RT';
-    setTimeout(()=>{ area.innerHTML = ''; }, 1200);
+    setTimeout(()=>{ area.innerHTML = ''; }, 800);
   };
-  const run = ()=>{
-    if(done) return;
-    done = true;
-    try{
-      window.print();
-    }catch(e){
-      console.error('Print gagal', e);
-      toast('Gagal membuka dialog cetak. Coba lagi, atau pakai tombol Unduh Word.');
-    }
-    if('onafterprint' in window) window.addEventListener('afterprint', restore, { once:true });
-    setTimeout(restore, 6000);
-  };
-  // beri waktu browser menyusun ulang tata letak dulu sebelum dialog cetak dibuka
-  setTimeout(run, 180);
+  // PENTING: window.print() dipanggil LANGSUNG dari klik pengguna (bukan lewat
+  // setTimeout) — di iPhone/PWA, pemanggilan yang tertunda bisa diabaikan
+  // sehingga tombol Cetak/PDF terasa tidak ada aksinya.
+  try{
+    window.print();
+  }catch(e){
+    console.error('Print gagal', e);
+    toast('Gagal membuka dialog cetak. Coba lagi, atau pakai tombol Unduh Word.');
+  }
+  if('onafterprint' in window) window.addEventListener('afterprint', restore, { once:true });
+  setTimeout(restore, 6000);
 }
 </script>
 <!-- AREA CETAK: hanya bagian ini yang tercetak (lihat @media print) -->
