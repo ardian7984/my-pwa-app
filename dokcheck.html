@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji ekspor dokumen (Word)</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+
+(async function(){
+  let code = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    const html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+
+  try{
+    new Function(code);
+    log('SINTAKS index.html: OK', 'ok');
+  }catch(e){
+    log('SINTAKS index.html: ERROR → ' + e.message, 'bad');
+    const bad = [];
+    code.split('\n').forEach((l, i)=>{ if(/^\s*\./.test(l)) bad.push((i+1)+': '+l.trim().slice(0,70)); });
+    if(bad.length) log('  baris diawali titik: ' + bad.slice(0,4).join(' || '), 'bad');
+    return;
+  }
+
+  // Ambil bagian ekspor dokumen saja lalu jalankan.
+  const startMark = '/* ============ EKSPOR DOKUMEN: PDF / WORD (.DOCX) / WHATSAPP ============';
+  const endMark = '\nfunction renderSuratList(';
+  const a = code.indexOf(startMark);
+  const b = code.indexOf(endMark, a);
+  if(a < 0 || b < 0){ log('Bagian ekspor dokumen tidak ditemukan (a=' + a + ', b=' + b + ')', 'bad'); return; }
+  const blok = code.slice(a, b);
+  log('Bagian ekspor dokumen: ' + blok.length + ' karakter', 'hdr');
+
+  // Ganti sebagian dependensi dengan versi uji.
+  const STATE = { profil:{ namaSingkat:'RT 01', kelurahan:'KEPEK', kecamatan:'WONOSARI', ketua:'KUSWANDI', alamatSurat:'JL. JAMBU', telpSurat:'-', aksaraJawa:'' }, surat:[], undangan:[], pengumuman:[], notulen:[] };
+  function escapeHTML(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function toast(m){ console.log('toast:', m); }
+  function errorToast(m){ console.log('errorToast:', m); }
+  function openWA(u){ console.log('openWA:', u); }
+  function buildKopSuratOfficial(){
+    return '<div class="letter-kop">'
+      + '<img src="data:image/png;base64,AAA" style="width:64px;height:64px;">'
+      + '<div style="flex:1;"><p class="rt-name" style="margin:0;">KELURAHAN KEPEK</p>'
+      + '<p class="rt-name" style="margin:0;">RUKUN TETANGGA 01</p>'
+      + '<p class="rt-addr" style="margin:2px 0 0;">JL. JAMBU, KEPEK, WONOSARI</p></div></div>';
+  }
+  const JENIS_UNDANGAN_LABEL = { rapat:'Rapat RT' };
+  function fmtTanggalIndo(d){ return d.toLocaleDateString('id-ID',{ weekday:'long', day:'numeric', month:'long', year:'numeric' }); }
+
+  try{
+    eval(blok);
+    log('eval bagian ekspor: OK', 'ok');
+  }catch(e){
+    log('eval bagian ekspor: ERROR → ' + e.message, 'bad');
+    return;
+  }
+
+  // ---- Contoh dokumen: kop + judul + paragraf + tabel data ----
+  const sampleHTML = buildKopSuratOfficial()
+    + '<p style="text-align:center;font-weight:700;text-decoration:underline;margin:16px 0 2px;">SURAT PENGANTAR</p>'
+    + '<p style="text-align:center;margin:0 0 16px;">Nomor: 001/SP-RT01/XI/2026</p>'
+    + '<p>Yang bertanda tangan di bawah ini, Ketua RT 01, dengan ini menerangkan bahwa:</p>'
+    + '<table style="width:100%;margin:10px 0 16px;">'
+    +   '<tr><td style="width:130px;">Nama</td><td>: SUNARDI, SE.</td></tr>'
+    +   '<tr><td>NIK</td><td>: 3174011203800004</td></tr>'
+    +   '<tr><td>Tempat, Tgl Lahir</td><td>: JAKARTA, 12 Maret 1980</td></tr>'
+    + '</table>'
+    + '<p>Surat ini dibuat untuk keperluan <b>Pembuatan KTP</b>.</p>'
+    + '<p style="margin-top:60px;font-weight:700;text-decoration:underline;">KUSWANDI</p>';
+
+  let buf;
+  try{
+    const blob = buildDocxBlob(sampleHTML);
+    log('', null);
+    log('Ukuran file .docx: ' + blob.size + ' byte (tipe ' + blob.type + ')', 'hdr');
+    buf = new Uint8Array(await blob.arrayBuffer());
+  }catch(e){
+    log('GAGAL membuat .docx: ' + e.message, 'bad');
+    return;
+  }
+
+  // 1. Tanda tangan ZIP
+  const sigOK = buf[0]===0x50 && buf[1]===0x4b && buf[2]===0x03 && buf[3]===0x04;
+  log((sigOK ? 'PASS' : 'GAGAL') + ' tanda tangan ZIP (PK\\x03\\x04)', sigOK ? 'ok':'bad');
+
+  // 2. Baca End Of Central Directory
+  let eocd = -1;
+  for(let k = buf.length-22; k >= 0 && k > buf.length-22-200; k--){
+    if(buf[k]===0x50 && buf[k+1]===0x4b && buf[k+2]===0x05 && buf[k+3]===0x06){ eocd = k; break; }
+  }
+  if(eocd < 0){ log('GAGAL: End Of Central Directory tidak ditemukan', 'bad'); return; }
+  const u16at = o => buf[o] | (buf[o+1] << 8);
+  const u32at = o => (buf[o] | (buf[o+1] << 8) | (buf[o+2] << 16) | (buf[o+3] << 24)) >>> 0;
+  const total = u16at(eocd+10);
+  const cdOffset = u32at(eocd+16);
+  log((total===3 ? 'PASS' : 'GAGAL') + ' jumlah entri ZIP = ' + total + ' (harap 3)', total===3 ? 'ok':'bad');
+
+  // 3. Telusuri tiap entri: nama, CRC, isi
+  const dec = new TextDecoder();
+  let p = cdOffset;
+  const found = {};
+  for(let n=0; n<total; n++){
+    if(!(buf[p]===0x50 && buf[p+1]===0x4b && buf[p+2]===0x01 && buf[p+3]===0x02)){ log('GAGAL: header direktori ke-' + (n+1) + ' rusak', 'bad'); return; }
+    const crc = u32at(p+16);
+    const size = u32at(p+20);
+    const nameLen = u16at(p+28);
+    const extraLen = u16at(p+30);
+    const commentLen = u16at(p+32);
+    const localOff = u32at(p+42);
+    const name = dec.decode(buf.subarray(p+46, p+46+nameLen));
+    const lNameLen = u16at(localOff+26);
+    const lExtraLen = u16at(localOff+28);
+    const dataOff = localOff + 30 + lNameLen + lExtraLen;
+    const data = buf.subarray(dataOff, dataOff+size);
+    const crcOK = zipCrc32(data) === crc;
+    const text = dec.decode(data);
+    found[name] = text;
+    log((crcOK ? 'PASS' : 'GAGAL') + ' entri "' + name + '" — ' + size + ' byte, CRC ' + (crcOK ? 'cocok' : 'SALAH') + ', isi ' + text.length + ' karakter', crcOK ? 'ok':'bad');
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+
+  // 4. document.xml harus sah sebagai XML & berisi teks dokumen
+  const docXml = found['word/document.xml'] || '';
+  if(!docXml){ log('GAGAL: word/document.xml tidak ada', 'bad'); return; }
+  const xml = new DOMParser().parseFromString(docXml, 'application/xml');
+  const err = xml.querySelector('parsererror');
+  log((err ? 'GAGAL' : 'PASS') + ' document.xml sah sebagai XML' + (err ? (' — ' + err.textContent.slice(0,200)) : ''), err ? 'bad':'ok');
+
+  const checks = [
+    ['judul SURAT PENGANTAR', docXml.indexOf('SURAT PENGANTAR') >= 0],
+    ['nomor surat', docXml.indexOf('001/SP-RT01/XI/2026') >= 0],
+    ['nama di tabel', docXml.indexOf('SUNARDI, SE.') >= 0],
+    ['NIK 16 digit', docXml.indexOf('3174011203800004') >= 0],
+    ['keperluan (bold)', /<w:b\/>/.test(docXml) && docXml.indexOf('Pembuatan KTP') >= 0],
+    ['tabel Word (w:tbl)', docXml.indexOf('<w:tbl>') >= 0],
+    ['kop rata tengah', /<w:jc w:val="center"\/>/.test(docXml)],
+    ['garis ganda kop', /<w:bottom w:val="double"/.test(docXml)],
+    ['penanda tangan (underline)', /<w:u w:val="single"\/>/.test(docXml)],
+    ['ukuran kertas A4', docXml.indexOf('w:w="11906"') >= 0],
+    ['logo tidak ikut (tanpa base64)', docXml.indexOf('base64') < 0]
+  ];
+  checks.forEach(([label, ok])=> log((ok ? 'PASS' : 'GAGAL') + ' ' + label, ok ? 'ok':'bad'));
+
+  const pCount = (docXml.match(/<w:p>/g)||[]).length;
+  log('Jumlah paragraf Word: ' + pCount, null);
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>

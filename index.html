@@ -991,8 +991,12 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div class="sheet-handle"></div>
     <div class="sheet-header"><div class="sheet-title">Preview surat</div><button class="icon-btn" onclick="closeSheet('sheet-preview')">✕</button></div>
     <div class="letter-page" id="letter-content"></div>
-    <div style="margin-top:16px;">
-      <button class="btn btn-primary" onclick="printSurat()">🖨️ Cetak / Simpan PDF</button>
+    <div class="btn-row" style="margin-top:16px;">
+      <button class="btn btn-primary" onclick="printSurat()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-outline" onclick="downloadSuratDOCX()">📄 Unduh Word</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px;">
+      <button class="btn btn-outline" onclick="kirimSuratWA()">💬 Kirim ke WA</button>
     </div>
   </div>
 </div>
@@ -1080,6 +1084,23 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
   </div>
 </div>
 
+<!-- SHEET: preview pengumuman (siap cetak / PDF / Word) -->
+<div class="sheet-backdrop hidden" id="sheet-pengumuman-preview" onclick="closeOnBackdrop(event,'sheet-pengumuman-preview')">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div class="sheet-title">Pengumuman</div><button class="icon-btn" onclick="closeSheet('sheet-pengumuman-preview')">✕</button></div>
+    <div class="letter-page" id="pengumuman-content"></div>
+    <div class="btn-row" style="margin-top:16px;">
+      <button class="btn btn-primary" onclick="printPengumuman()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-outline" onclick="downloadPengumumanDOCX()">📄 Unduh Word</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px;">
+      <button class="btn btn-outline" onclick="kirimPengumumanWA(pengumumanTerakhirId)">💬 Kirim ke WA</button>
+      <button class="btn btn-outline menu-admin-only" onclick="closeSheet('sheet-pengumuman-preview'); editPengumuman(pengumumanTerakhirId)">✏️ Edit</button>
+    </div>
+  </div>
+</div>
+
 <!-- SHEET: buat/edit pengumuman -->
 <div class="sheet-backdrop hidden" id="sheet-buat-pengumuman" onclick="closeOnBackdrop(event,'sheet-buat-pengumuman')">
   <div class="sheet" onclick="event.stopPropagation()">
@@ -1155,7 +1176,11 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
       <button class="btn btn-primary" onclick="downloadUndangan()">⬇️ Simpan gambar</button>
     </div>
     <div class="btn-row" id="undangan-letter-actions" style="margin-top:16px; display:none;">
-      <button class="btn btn-primary" onclick="printSuratUndangan()">🖨️ Cetak / Simpan PDF</button>
+      <button class="btn btn-primary" onclick="printSuratUndangan()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-outline" onclick="downloadUndanganDOCX()">📄 Unduh Word</button>
+    </div>
+    <div class="btn-row" id="undangan-letter-wa-row" style="margin-top:8px; display:none;">
+      <button class="btn btn-outline" onclick="kirimSuratUndanganWA()">💬 Kirim ke WA</button>
     </div>
     <div class="card" id="undangan-lampiran2-card" style="margin-top:16px; display:none;">
       <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">📋 Lampiran 2 — Teks woro-woro WA</div>
@@ -1316,6 +1341,7 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div class="btn-row" style="margin-top:16px;">
       <button class="btn btn-outline" onclick="salinTeksNotulen()">📋 Salin teks</button>
       <button class="btn btn-primary" onclick="printNotulen()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-outline" onclick="downloadNotulenDOCX()">📄 Unduh Word</button>
     </div>
     <div class="btn-row" style="margin-top:8px;">
       <button class="btn btn-outline" onclick="kirimNotulenWA()">💬 Kirim ke WA</button>
@@ -3677,11 +3703,13 @@ function renderPengumumanList(){
     const tglIndo = fmtTanggalIndo(new Date(p.tgl));
     const adminActions = CURRENT_ROLE==='admin' ? `
       <div class="swipe-actions">
+        <button class="btn btn-outline btn-sm" onclick="viewPengumuman('${p.id}')">👁️ Lihat / Cetak</button>
         <button class="btn btn-outline btn-sm" onclick="kirimPengumumanWA('${p.id}')">💬 Kirim ke WA</button>
         <button class="btn btn-outline btn-sm" onclick="editPengumuman('${p.id}')">✏️ Edit</button>
         <button class="btn btn-outline btn-sm" style="color:var(--warn);" onclick="hapusPengumuman('${p.id}')">🗑️ Hapus</button>
       </div>` : `
       <div class="swipe-actions">
+        <button class="btn btn-outline btn-sm" onclick="viewPengumuman('${p.id}')">👁️ Lihat / Cetak</button>
         <button class="btn btn-outline btn-sm" onclick="kirimPengumumanWA('${p.id}')">💬 Teruskan ke WA</button>
       </div>`;
     return `
@@ -3875,10 +3903,13 @@ function generateSurat(){
   queuePush('surat','upsert', record);
 
   document.getElementById('letter-content').innerHTML = buildSuratHTML(record);
+  suratTerakhirId = record.id;
   closeSheet('sheet-surat');
   openSheet('sheet-preview');
   renderSuratList();
 }
+/* Surat yang terakhir dibuka — dipakai tombol Word/WA di pratinjau. */
+let suratTerakhirId = null;
 /* Cetak lewat iframe tersembunyi (BUKAN window.open) supaya tidak diblokir
    saat aplikasi sudah di-install sebagai PWA di HP (mode standalone sering
    memblokir/menggagalkan window.open, sehingga tombol cetak jadi error). */
@@ -3893,10 +3924,16 @@ function printHTMLContent(title, content){
   document.body.appendChild(iframe);
   const doc = iframe.contentWindow.document;
   doc.open();
-  doc.write(`<html><head><title>${title}</title><style>
-    body{font-family:Arial,sans-serif;font-size:13px;line-height:1.6;padding:40px;color:#111;}
-    table td{padding:2px 0; vertical-align:top;}
+  doc.write(`<html><head><title>${escapeHTML(title)}</title><style>
+    @page{size:A4; margin:17mm 15mm;}
+    body{font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.55;color:#111;margin:0;}
+    table{width:100%;border-collapse:collapse;}
+    table td{padding:2px 0;vertical-align:top;}
+    p{margin:8px 0;}
+    pre{white-space:pre-wrap;font-family:inherit;}
+    .letter-page{background:#fff;border:0;padding:0;}
     .letter-kop{display:flex;align-items:center;gap:14px;text-align:center;border-bottom:3px double #111;padding-bottom:10px;margin-bottom:16px;}
+    .letter-kop img{width:64px;height:64px;}
     .rt-name{font-weight:700;font-size:16px;margin:0;}
     .rt-addr{font-size:11.5px;margin:2px 0 0;}
   </style></head><body>${content}</body></html>`);
@@ -3908,7 +3945,7 @@ function printHTMLContent(title, content){
       iframe.contentWindow.print();
     }catch(e){
       console.error('Print gagal', e);
-      toast('Gagal membuka pratinjau cetak. Coba lagi, atau simpan sebagai gambar.');
+      toast('Gagal membuka pratinjau cetak. Coba lagi, atau unduh Word-nya.');
     }
     cleanup();
   };
@@ -3916,6 +3953,299 @@ function printHTMLContent(title, content){
 function printSurat(){
   const content = document.getElementById('letter-content').innerHTML;
   printHTMLContent('Surat Pengantar', content);
+}
+
+/* ============ EKSPOR DOKUMEN: PDF / WORD (.DOCX) / WHATSAPP ============
+   Dipakai keempat dokumen (surat pengantar, undangan resmi, pengumuman,
+   notulen):
+     • Cetak / PDF   → dialog cetak HP; di iPhone bisa langsung "Cetak"
+                        (AirPrint) atau "Simpan ke File" jadi PDF.
+     • Word (.docx)  → dibuat di HP sendiri, tanpa internet dan tanpa
+                        library tambahan, lalu bisa dibuka/diimpor & diedit
+                        di Microsoft Word, WPS, atau Google Docs.
+     • WhatsApp      → teks rapi siap tempel/kirim ke grup warga. */
+
+function docFileName(prefix, ext){
+  const tgl = new Date().toISOString().slice(0,10);
+  const kode = (STATE.profil.namaSingkat || 'RT01').replace(/[^\w]+/g,'');
+  return `${prefix}_${kode}_${tgl}.${ext}`;
+}
+
+/* ---- ZIP sederhana (metode "store", tanpa kompresi) ---- */
+let ZIP_CRC_TABLE = null;
+function zipCrc32(bytes){
+  if(!ZIP_CRC_TABLE){
+    ZIP_CRC_TABLE = new Uint32Array(256);
+    for(let i=0; i<256; i++){
+      let c = i;
+      for(let k=0; k<8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      ZIP_CRC_TABLE[i] = c >>> 0;
+    }
+  }
+  let crc = 0xFFFFFFFF;
+  for(let i=0; i<bytes.length; i++) crc = ZIP_CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function u8cat(list){
+  let n = 0;
+  list.forEach(a=>{ n += a.length; });
+  const out = new Uint8Array(n);
+  let p = 0;
+  list.forEach(a=>{ out.set(a, p); p += a.length; });
+  return out;
+}
+function zipStoreArchive(files){
+  const enc = s => new TextEncoder().encode(s);
+  const u16 = n => new Uint8Array([n & 0xFF, (n >>> 8) & 0xFF]);
+  const u32 = n => new Uint8Array([n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]);
+  const parts = [], centrals = [];
+  let offset = 0;
+  files.forEach(f=>{
+    const data = enc(f.text);
+    const name = enc(f.name);
+    const crc = zipCrc32(data);
+    const local = u8cat([
+      new Uint8Array([0x50,0x4b,0x03,0x04]), u16(20), u16(0), u16(0), u16(0), u16(0),
+      u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0)
+    ]);
+    parts.push(local, name, data);
+    centrals.push(u8cat([
+      new Uint8Array([0x50,0x4b,0x01,0x02]), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0),
+      u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0), u16(0), u16(0), u16(0),
+      u32(0), u32(offset)
+    ]), name);
+    offset += local.length + name.length + data.length;
+  });
+  let centralSize = 0;
+  centrals.forEach(c=>{ centralSize += c.length; });
+  const end = u8cat([
+    new Uint8Array([0x50,0x4b,0x05,0x06]), u16(0), u16(0),
+    u16(files.length), u16(files.length), u32(centralSize), u32(offset), u16(0)
+  ]);
+  return new Blob(parts.concat(centrals, [end]), { type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+
+/* ---- HTML dokumen → WordprocessingML (subset yang dipakai aplikasi ini) ---- */
+function htmlToWordML(html){
+  const doc = new DOMParser().parseFromString('<div id="docx-root">' + html + '</div>', 'text/html');
+  const root = doc.getElementById('docx-root');
+  if(!root) return '<w:p/>';
+  const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const rPr = fmt => {
+    const p = [];
+    if(fmt.b) p.push('<w:b/>');
+    if(fmt.i) p.push('<w:i/>');
+    if(fmt.u) p.push('<w:u w:val="single"/>');
+    return p.length ? '<w:rPr>' + p.join('') + '</w:rPr>' : '';
+  };
+  const textRuns = (text, fmt) => {
+    let out = '';
+    String(text).split('\n').forEach((line, i)=>{
+      if(i) out += '<w:r><w:br/></w:r>';
+      if(line) out += '<w:r>' + rPr(fmt) + '<w:t xml:space="preserve">' + esc(line) + '</w:t></w:r>';
+    });
+    return out;
+  };
+  const inlineRuns = (el, fmt) => {
+    let s = '';
+    el.childNodes.forEach(n=>{
+      if(n.nodeType === 3){ s += textRuns(n.nodeValue, fmt); return; }
+      if(n.nodeType !== 1) return;
+      const tag = n.tagName.toLowerCase();
+      if(tag === 'br'){ s += '<w:r><w:br/></w:r>'; return; }
+      if(tag === 'img' || tag === 'script' || tag === 'style') return;
+      const f = { b:!!fmt.b, i:!!fmt.i, u:!!fmt.u };
+      if(tag === 'b' || tag === 'strong') f.b = true;
+      if(tag === 'i' || tag === 'em') f.i = true;
+      if(tag === 'u') f.u = true;
+      s += inlineRuns(n, f);
+    });
+    return s;
+  };
+  const styleOf = el => (el.getAttribute && el.getAttribute('style')) || '';
+  const paragraph = (el, forceAlign) => {
+    const st = styleOf(el);
+    const align = /text-align\s*:\s*center/i.test(st) ? 'center'
+                : (/text-align\s*:\s*right/i.test(st) ? 'right' : (forceAlign || ''));
+    const bold = /font-weight\s*:\s*(bold|[6-9]00)/i.test(st);
+    const ppr = ['<w:spacing w:before="40" w:after="40"/>'];
+    if(align) ppr.push('<w:jc w:val="' + align + '"/>');
+    if(bold) ppr.push('<w:rPr><w:b/></w:rPr>');
+    const runs = inlineRuns(el, { b: bold });
+    return '<w:p><w:pPr>' + ppr.join('') + '</w:pPr>' + runs + '</w:p>';
+  };
+  const table = el => {
+    const rows = Array.from(el.querySelectorAll('tr'));
+    const body = rows.map(tr=>{
+      const cells = Array.from(tr.children).map(td=>{
+        const w = styleOf(td).match(/width\s*:\s*(\d+)px/i);
+        const width = w ? Math.round(Number(w[1]) * 15) : 3400;
+        const inner = blockChildren(td) || '<w:p/>';
+        return '<w:tc><w:tcPr><w:tcW w:w="' + width + '" w:type="dxa"/></w:tcPr>' + inner + '</w:tc>';
+      }).join('');
+      return '<w:tr>' + cells + '</w:tr>';
+    }).join('');
+    const borders = '<w:tblBorders><w:top w:val="single" w:sz="6" w:color="9A9A9A"/>'
+      + '<w:left w:val="single" w:sz="6" w:color="9A9A9A"/>'
+      + '<w:bottom w:val="single" w:sz="6" w:color="9A9A9A"/>'
+      + '<w:right w:val="single" w:sz="6" w:color="9A9A9A"/>'
+      + '<w:insideH w:val="single" w:sz="6" w:color="9A9A9A"/>'
+      + '<w:insideV w:val="single" w:sz="6" w:color="9A9A9A"/></w:tblBorders>';
+    return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders + '</w:tblPr>' + body + '</w:tbl><w:p/>';
+  };
+  const BLOK = ['p','h1','h2','h3','h4','pre','div','li','td','blockquote'];
+  function blockChildren(parent, forceAlign){
+    let s = '';
+    parent.childNodes.forEach(n=>{
+      if(n.nodeType === 3){
+        const t = n.nodeValue.replace(/\s+/g,' ').trim();
+        if(t) s += '<w:p><w:r><w:t xml:space="preserve">' + esc(t) + '</w:t></w:r></w:p>';
+        return;
+      }
+      if(n.nodeType !== 1) return;
+      const tag = n.tagName.toLowerCase();
+      if(tag === 'table'){ s += table(n); return; }
+      if(tag === 'img' || tag === 'script' || tag === 'style') return;
+      if(BLOK.includes(tag)){
+        const kelas = String(n.className || '');
+        const hasBlock = Array.from(n.children).some(c => BLOK.includes(c.tagName.toLowerCase()) || c.tagName.toLowerCase()==='table');
+        if(hasBlock){
+          // Kop surat: garis ganda di bawah kop, isinya tetap ditulis & bisa diedit.
+          if(/letter-kop/.test(kelas)){
+            s += '<w:p><w:pPr><w:pBdr><w:bottom w:val="double" w:sz="6" w:color="111111"/></w:pBdr>'
+              + '<w:spacing w:after="120"/></w:pPr></w:p>';
+            s += blockChildren(n, 'center');
+            return;
+          }
+          s += blockChildren(n, forceAlign);
+          return;
+        }
+        s += paragraph(n, forceAlign);
+        return;
+      }
+      s += blockChildren(n, forceAlign);
+    });
+    return s;
+  }
+  return blockChildren(root) || '<w:p/>';
+}
+function buildDocxBlob(bodyHTML){
+  const documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+    + htmlToWordML(bodyHTML)
+    + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+    + '<w:pgMar w:top="963" w:right="850" w:bottom="963" w:left="850" w:header="0" w:footer="0" w:gutter="0"/>'
+    + '</w:sectPr></w:body></w:document>';
+  return zipStoreArchive([
+    { name:'[Content_Types].xml', text:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      + '<Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+      + '</Types>' },
+    { name:'_rels/.rels', text:
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+      + '</Relationships>' },
+    { name:'word/document.xml', text: documentXml }
+  ]);
+}
+function downloadDocxFromHTML(filename, bodyHTML){
+  try{
+    const blob = buildDocxBlob(bodyHTML);
+    const a = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    toast('File Word diunduh — bisa dibuka & diedit di Word / Google Docs');
+  }catch(e){
+    console.error('Gagal membuat Word', e);
+    errorToast('Gagal membuat file Word: ' + e.message);
+  }
+}
+/* ---- Tombol per dokumen ---- */
+function downloadSuratDOCX(){
+  const el = document.getElementById('letter-content');
+  if(!el) return;
+  downloadDocxFromHTML(docFileName('Surat_Pengantar','docx'), el.innerHTML);
+}
+function downloadUndanganDOCX(){
+  const wrap = document.getElementById('undangan-letter-wrap');
+  if(!wrap || !wrap.innerHTML.trim()){ toast('Undangan ini berupa gambar — pakai "Simpan gambar" atau teks woro-woro'); return; }
+  downloadDocxFromHTML(docFileName('Surat_Undangan','docx'), wrap.innerHTML);
+}
+function downloadPengumumanDOCX(){
+  const p = (STATE.pengumuman||[]).find(x=>x.id===pengumumanTerakhirId);
+  if(!p){ toast('Buka pengumumannya dulu'); return; }
+  downloadDocxFromHTML(docFileName('Pengumuman','docx'), buildPengumumanHTML(p));
+}
+function downloadNotulenDOCX(){
+  const n = (STATE.notulen||[]).find(x=>x.id===notulenTerakhirId);
+  if(!n){ toast('Buka notulennya dulu'); return; }
+  downloadDocxFromHTML(docFileName('Notulen_Rapat','docx'), buildNotulenHTML(n));
+}
+/* ---- Teks WhatsApp ---- */
+function buildSuratWA(s){
+  const namaSingkat = STATE.profil.namaSingkat || 'RT 01';
+  const tglIndo = new Date(s.tgl).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+  const tglLahir = s.tgllahir ? new Date(s.tgllahir+'T00:00:00').toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}) : '-';
+  return `📄 *SURAT PENGANTAR ${namaSingkat.toUpperCase()}* 📄
+Nomor: ${s.nomor}
+
+Yang bertanda tangan di bawah ini, Ketua ${namaSingkat}${STATE.profil.ketua?(', '+STATE.profil.ketua):''}, dengan ini menerangkan bahwa:
+
+• Nama: ${s.nama}
+• NIK: ${s.nik||'-'}
+• Tempat, Tgl Lahir: ${s.tempat||'-'}, ${tglLahir}
+• Pekerjaan: ${s.pekerjaan||'-'}
+• Alamat: ${s.alamat||'-'}
+
+Surat ini dibuat untuk keperluan *${s.keperluan}*.
+
+Demikian surat pengantar ini dibuat untuk dapat dipergunakan sebagaimana mestinya.
+
+${STATE.profil.kelurahan||'-'}, ${tglIndo}
+Ketua ${namaSingkat}
+${STATE.profil.ketua||'( ......................... )'}`;
+}
+function kirimSuratWA(){
+  const s = STATE.surat.find(x=>x.id===suratTerakhirId) || STATE.surat[0];
+  if(!s){ toast('Buka suratnya dulu'); return; }
+  openWA(`https://wa.me/?text=${encodeURIComponent(buildSuratWA(s))}`);
+}
+/* ---- Pengumuman: pratinjau, cetak/PDF, Word, WA ---- */
+function buildPengumumanHTML(p){
+  const tglIndo = new Date(p.tgl).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+  return `
+    ${buildKopSuratOfficial()}
+    <p style="text-align:center;font-weight:700;text-decoration:underline;margin:16px 0 2px;">PENGUMUMAN</p>
+    <p style="text-align:center;margin:0 0 16px;">Nomor: ${escapeHTML(p.nomor || ('PGM/' + new Date(p.tgl).getFullYear()))}</p>
+    <p style="font-weight:700;font-size:14px;margin:0 0 10px;">${escapeHTML(p.judul||'Pengumuman')}</p>
+    <div style="white-space:pre-wrap;margin:0 0 16px;">${escapeHTML(p.isi||'')}</div>
+    <p>Demikian pengumuman ini kami sampaikan. Atas perhatian seluruh warga ${escapeHTML(STATE.profil.namaSingkat||'RT')} kami ucapkan terima kasih.</p>
+    <p style="margin-top:26px;">${escapeHTML(STATE.profil.kelurahan)||'........................'}, ${tglIndo}<br>Ketua ${escapeHTML(STATE.profil.namaSingkat||'RT')}</p>
+    <p style="margin-top:60px;font-weight:700;text-decoration:underline;">${escapeHTML(STATE.profil.ketua)||'( ......................... )'}</p>
+    ${p.pengirim?`<p style="margin-top:4px;font-size:11.5px;color:#555;">Pengirim: ${escapeHTML(p.pengirim)}</p>`:''}
+  `;
+}
+let pengumumanTerakhirId = null;
+function viewPengumuman(id){
+  const p = (STATE.pengumuman||[]).find(x=>x.id===id);
+  if(!p){ toast('Pengumuman tidak ditemukan'); return; }
+  pengumumanTerakhirId = id;
+  document.getElementById('pengumuman-content').innerHTML = buildPengumumanHTML(p);
+  openSheet('sheet-pengumuman-preview');
+}
+function printPengumuman(){
+  const p = (STATE.pengumuman||[]).find(x=>x.id===pengumumanTerakhirId);
+  if(!p){ toast('Buka pengumumannya dulu'); return; }
+  printHTMLContent('Pengumuman', buildPengumumanHTML(p));
 }
 
 /* ============ LAPORAN KEUANGAN (unduh PDF / Excel / Word) ============ */
@@ -4147,6 +4477,7 @@ function viewSurat(id){
     const s = STATE.surat.find(x=>x.id===id);
     if(!s){ toast('Data surat tidak ditemukan (mungkin baru saja terhapus/tersinkron)'); return; }
     document.getElementById('letter-content').innerHTML = buildSuratHTML(s);
+    suratTerakhirId = s.id;
     openSheet('sheet-preview');
   }catch(err){
     console.error('viewSurat gagal:', err);
@@ -4440,6 +4771,39 @@ function printSuratUndangan(){
   const content = document.getElementById('undangan-letter-wrap').innerHTML;
   printHTMLContent('Surat Undangan', content);
 }
+let undanganTerakhirId = null;
+/* Teks WA untuk undangan resmi (bukan poster Caos Pemut). */
+function buildSuratUndanganWA(u){
+  const namaSingkat = STATE.profil.namaSingkat || 'RT 01';
+  const tglIndo = fmtTanggalIndo(new Date(u.tanggalAcara));
+  const judul = u.judul || JENIS_UNDANGAN_LABEL[u.jenis] || 'Undangan';
+  const tglSuratIndo = new Date(u.tgl||Date.now()).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+  return `📄 *SURAT UNDANGAN ${namaSingkat.toUpperCase()}* 📄
+Nomor: ${u.nomorSurat||'-'}
+
+Kepada Yth.
+Bapak/Ibu/Saudara/i Warga ${namaSingkat}
+Di Tempat
+
+Dengan hormat,
+
+Sehubungan dengan akan diselenggarakannya kegiatan *${judul}*, bersama ini kami mengundang Bapak/Ibu/Saudara/i untuk hadir pada:
+
+🗓️ Hari/Tanggal: ${tglIndo}
+⏰ Waktu: ${u.jam||'19.30 WIB'}
+📍 Tempat: ${u.tempat||'-'}${u.catatan?('\nℹ️ Catatan: '+u.catatan):''}
+
+Demikian undangan ini kami sampaikan. Atas perhatian dan kehadiran Bapak/Ibu/Saudara/i, kami ucapkan terima kasih.
+
+${STATE.profil.kelurahan||'-'}, ${tglSuratIndo}
+Ketua ${namaSingkat}
+${STATE.profil.ketua||'( ......................... )'}`;
+}
+function kirimSuratUndanganWA(){
+  const u = (STATE.undangan||[]).find(x=>x.id===undanganTerakhirId);
+  if(!u){ toast('Buka undangannya dulu'); return; }
+  openWA(`https://wa.me/?text=${encodeURIComponent(buildSuratUndanganWA(u))}`);
+}
 
 function generateUndangan(){
   const jenis = document.getElementById('u-jenis').value;
@@ -4489,10 +4853,13 @@ function reopenUndangan(id){
 function renderUndanganPreview(u){
   const jenis = u.jenis || 'caos_pemut';
   const isCaos = jenis === 'caos_pemut';
+  undanganTerakhirId = u.id;
   document.getElementById('undangan-canvas-wrap').style.display = isCaos ? '' : 'none';
   document.getElementById('undangan-poster-actions').style.display = isCaos ? '' : 'none';
   document.getElementById('undangan-letter-wrap').style.display = isCaos ? 'none' : '';
   document.getElementById('undangan-letter-actions').style.display = isCaos ? 'none' : '';
+  const waRow = document.getElementById('undangan-letter-wa-row');
+  if(waRow) waRow.style.display = isCaos ? 'none' : '';
   if(isCaos){
     document.getElementById('undangan-canvas-wrap').innerHTML = buildUndanganHTML(u);
   } else {

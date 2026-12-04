@@ -37,8 +37,23 @@ kas ke WhatsApp.
   Keputusan (kolom terakhir yang diketuk). Kalau perangkat tidak mendukung,
   aplikasi memberi tahu dan menyarankan tombol mikrofon di keyboard HP.
 
-Notulen bisa dicetak/PDF dengan kop surat RT, disalin sebagai teks, atau dikirim
-ke WhatsApp.
+Notulen bisa dicetak/PDF dengan kop surat RT, disalin sebagai teks, diunduh
+sebagai Word (.docx), atau dikirim ke WhatsApp.
+
+## Cetak / PDF, Word, dan WhatsApp (surat, undangan, pengumuman, notulen)
+
+Setiap dokumen punya tombol yang sama:
+
+- **🖨️ Cetak / PDF** — membuka dialog cetak HP. Di iPhone pilih **Cetak**
+  (AirPrint) atau **Simpan ke File / Print to PDF** untuk menyimpan sebagai PDF.
+- **📄 Unduh Word (.docx)** — file Word asli dibuat **di HP sendiri, tanpa
+  internet** (ZIP + WordprocessingML ditulis langsung oleh aplikasi), jadi bisa
+  dibuka, **diimpor**, dan diedit di Microsoft Word, WPS, atau Google Docs.
+  Kop surat ikut sebagai teks berkop (garis ganda), logo gambar tidak disertakan.
+- **💬 Kirim ke WA** — teks rapi siap ditempel/dikirim ke grup warga.
+
+Pengumuman sekarang punya pratinjau sendiri (kop surat + isi + tanda tangan),
+jadi bisa dicetak, jadi PDF, atau dijadikan Word — bukan hanya teks WA.
 
 **Lainnya** (menu ⋯ di kanan atas): Surat Pengantar, Undangan Kumpulan,
 Pengumuman, Data Keluarga, Laporan Keuangan (PDF/Excel/Word), Pengaturan RT,
