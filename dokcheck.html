@@ -18,9 +18,10 @@ function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t)
 
 (async function(){
   let code = '';
+  let html = '';
   try{
     const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
-    const html = await res.text();
+    html = await res.text();
     const OPEN = '<scr' + 'ipt>';
     const CLOSE = '</scr' + 'ipt>';
     const i = html.lastIndexOf(OPEN);
