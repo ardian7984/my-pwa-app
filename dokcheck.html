@@ -166,45 +166,13 @@ function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t)
   const pCount = (docXml.match(/<w:p>/g)||[]).length;
   log('Jumlah paragraf Word: ' + pCount, null);
 
-  /* =========== UJI TOMBOL CETAK / PDF ===========
-     Cetak memakai halaman aplikasi sendiri (#print-area + @media print), bukan
-     iframe tersembunyi, supaya dialog cetak pasti terbuka di iPhone/PWA. */
+  /* =========== UJI TOMBOL PDF ===========
+     Tombol PDF tidak lagi memakai window.print() (tidak berfungsi di iPhone
+     mode aplikasi), melainkan membuat berkas PDF sendiri. Pengujiannya ada di
+     pdfcheck.html supaya halaman ini tetap fokus pada berkas Word. */
   log('', null);
-  log('== Uji tombol Cetak / PDF', 'hdr');
-  const pStart = code.indexOf('let PRINT_TITLE_BEFORE = null;');
-  // Fungsi cetak ada di akhir skrip; di dalam `code` tidak ada tag penutup lagi.
-  const pEnd = code.length;
-  if(pStart < 0){
-    log('GAGAL bagian fungsi cetak tidak ditemukan (mulai=' + pStart + ')', 'bad');
-  }else{
-    const printSrc = code.slice(pStart, pEnd);
-    const area = document.createElement('div');
-    area.id = 'print-area';
-    document.body.appendChild(area);
-    let printCalls = 0;
-    const asliPrint = window.print;
-    window.print = () => { printCalls++; };     // jangan benar-benar membuka dialog
-    try{
-      eval(printSrc);
-      log('PASS eval fungsi cetak: OK', 'ok');
-    }catch(e){
-      log('GAGAL eval fungsi cetak: ' + e.message, 'bad');
-    }
-    try{
-      printHTMLContent('Surat Pengantar', sampleHTML);
-    }catch(e){
-      log('GAGAL menjalankan printHTMLContent: ' + e.message, 'bad');
-    }
-    await new Promise(r => setTimeout(r, 600));
-    const isi = document.getElementById('print-area').innerHTML;
-    log((isi.indexOf('SURAT PENGANTAR')>=0 ? 'PASS' : 'GAGAL') + ' isi dokumen masuk ke #print-area', isi.indexOf('SURAT PENGANTAR')>=0 ? 'ok':'bad');
-    log((printCalls === 1 ? 'PASS' : 'GAGAL') + ' window.print() dipanggil ' + printCalls + ' kali (harap 1)', printCalls===1 ? 'ok':'bad');
-    log((document.title === 'Surat Pengantar' ? 'PASS' : 'GAGAL') + ' judul cetak "' + document.title + '"', document.title==='Surat Pengantar' ? 'ok':'bad');
-    const cssPrint = /@media print/.test(html) && /body > \*:not\(#print-area\)/.test(html);
-    log((cssPrint ? 'PASS' : 'GAGAL') + ' aturan cetak (sembunyikan UI, tampilkan #print-area)', cssPrint ? 'ok':'bad');
-    window.print = asliPrint;
-    area.remove();
-  }
+  log('== Uji tombol PDF', 'hdr');
+  log('Diuji di pdfcheck.html (struktur berkas PDF: header, xref, panjang stream, halaman).', null);
 
   log('', null);
   log('SELESAI', 'hdr');

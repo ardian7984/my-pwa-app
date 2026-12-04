@@ -496,28 +496,6 @@
   }
   .login-role-btn{border-radius:12px;padding:11px;font-size:12.5px;}
   .login-role-btn.active{background:var(--primary-tint);color:var(--primary-dark);border-color:var(--primary);}
-
-  /* ---- Cetak / PDF ----
-     Dokumen dicetak dari HALAMAN APLIKASI SENDIRI (bukan iframe tersembunyi).
-     Iframe tersembunyi sering tidak memicu dialog cetak di iPhone/PWA, sehingga
-     tombol "Cetak / PDF" terasa tidak ada aksinya. Isi dokumen dipindah ke
-     #print-area, lalu seluruh UI aplikasi disembunyikan lewat aturan cetak ini. */
-  #print-area{display:none;}
-  @media print{
-    @page{size:A4; margin:17mm 15mm;}
-    html, body{background:#fff !important;}
-    body > *:not(#print-area){display:none !important;}
-    #print-area{display:block !important; font-family:Arial,Helvetica,sans-serif; font-size:13px; line-height:1.55; color:#111;}
-    #print-area .letter-page{background:#fff; border:0; border-radius:0; padding:0;}
-    #print-area table{width:100%; border-collapse:collapse;}
-    #print-area table td{padding:2px 0; vertical-align:top;}
-    #print-area pre{white-space:pre-wrap; font-family:inherit; font-size:12.5px;}
-    #print-area .letter-kop{display:flex; align-items:center; gap:14px; text-align:center; border-bottom:3px double #111; padding-bottom:10px; margin-bottom:16px;}
-    #print-area .letter-kop img{width:64px; height:64px;}
-    #print-area .rt-name{font-weight:700; font-size:16px; margin:0;}
-    #print-area .rt-addr{font-size:11.5px; margin:2px 0 0;}
-    #print-area p{margin:8px 0;}
-  }
 </style>
 </head>
 <body>
@@ -1020,6 +998,7 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div class="btn-row" style="margin-top:8px;">
       <button class="btn btn-outline" onclick="kirimSuratWA()">💬 Kirim ke WA</button>
     </div>
+    <div class="mini-note" style="margin-top:10px;">PDF dibuat di HP ini. Di menu yang muncul, pilih <b>Cetak</b> untuk printer, atau <b>Simpan ke File</b> untuk menyimpan PDF-nya.</div>
   </div>
 </div>
 
@@ -1120,6 +1099,7 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
       <button class="btn btn-outline" onclick="kirimPengumumanWA(pengumumanTerakhirId)">💬 Kirim ke WA</button>
       <button class="btn btn-outline menu-admin-only" onclick="closeSheet('sheet-pengumuman-preview'); editPengumuman(pengumumanTerakhirId)">✏️ Edit</button>
     </div>
+    <div class="mini-note" style="margin-top:10px;">PDF dibuat di HP ini. Di menu yang muncul, pilih <b>Cetak</b> untuk printer, atau <b>Simpan ke File</b> untuk menyimpan PDF-nya.</div>
   </div>
 </div>
 
@@ -1194,7 +1174,7 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div id="undangan-canvas-wrap" style="border-radius:16px; overflow:hidden; border:1px solid var(--line);"></div>
     <div class="letter-page" id="undangan-letter-wrap" style="display:none;"></div>
     <div class="btn-row" id="undangan-poster-actions" style="margin-top:16px;">
-      <button class="btn btn-primary" onclick="printPosterUndangan()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-primary" onclick="cetakPosterUndangan()">🖨️ Cetak / Bagikan</button>
       <button class="btn btn-outline" onclick="shareUndanganWA()">💬 Bagikan ke WA</button>
       <button class="btn btn-outline" onclick="downloadUndangan()">⬇️ Simpan gambar</button>
     </div>
@@ -1205,6 +1185,7 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div class="btn-row" id="undangan-letter-wa-row" style="margin-top:8px; display:none;">
       <button class="btn btn-outline" onclick="kirimSuratUndanganWA()">💬 Kirim ke WA</button>
     </div>
+    <div class="mini-note" id="undangan-letter-hint" style="margin-top:10px; display:none;">PDF dibuat di HP ini. Di menu yang muncul, pilih <b>Cetak</b> untuk printer, atau <b>Simpan ke File</b> untuk menyimpan PDF-nya.</div>
     <div class="card" id="undangan-lampiran2-card" style="margin-top:16px; display:none;">
       <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">📋 Lampiran 2 — Teks woro-woro WA</div>
       <pre id="undangan-lampiran2-text" style="white-space:pre-wrap;font-family:inherit;font-size:13px;background:var(--paper);border-radius:10px;padding:12px;margin:0 0 12px;"></pre>
@@ -1370,6 +1351,7 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
       <button class="btn btn-outline" onclick="kirimNotulenWA()">💬 Kirim ke WA</button>
       <button class="btn btn-outline menu-admin-only" onclick="editNotulenTerakhir()">✏️ Edit notulen ini</button>
     </div>
+    <div class="mini-note" style="margin-top:10px;">PDF dibuat di HP ini. Di menu yang muncul, pilih <b>Cetak</b> untuk printer, atau <b>Simpan ke File</b> untuk menyimpan PDF-nya.</div>
   </div>
 </div>
 
@@ -3933,10 +3915,7 @@ function generateSurat(){
 }
 /* Surat yang terakhir dibuka — dipakai tombol Word/WA di pratinjau. */
 let suratTerakhirId = null;
-function printSurat(){
-  const content = document.getElementById('letter-content').innerHTML;
-  printHTMLContent('Surat Pengantar', content);
-}
+function printSurat(){ cetakPDF('surat'); }
 
 /* ============ EKSPOR DOKUMEN: PDF / WORD (.DOCX) / WHATSAPP ============
    Dipakai keempat dokumen (surat pengantar, undangan resmi, pengumuman,
@@ -3952,6 +3931,452 @@ function docFileName(prefix, ext){
   const tgl = new Date().toISOString().slice(0,10);
   const kode = (STATE.profil.namaSingkat || 'RT01').replace(/[^\w]+/g,'');
   return `${prefix}_${kode}_${tgl}.${ext}`;
+}
+
+/* ============ MESIN PDF (tanpa library, tanpa internet) ============
+   Kenapa dibuat sendiri: di iPhone, aplikasi yang sudah dipasang ke Home
+   Screen berjalan sebagai mode "standalone", dan window.print() di mode itu
+   tidak melakukan apa pun — itulah sebabnya tombol "Cetak / PDF" dulu terasa
+   tidak ada aksinya. Sekarang berkas PDF-nya dibuat lebih dulu di HP, lalu
+   diserahkan ke menu bagikan HP: di dalam menu itu ada "Cetak" (AirPrint) dan
+   "Simpan ke File", sekaligus bisa dikirim ke WhatsApp sebagai lampiran PDF.
+
+   Tata letak: A4 595x842 pt, font standar PDF (Helvetica, tidak perlu
+   ditanam di berkas), teks dibungkus otomatis, halaman bertambah sendiri. */
+const PDF_PT = { W:595.28, H:841.89, ML:48, MR:48, MT:52, MB:56 };
+const PDF_CHAR_MAP = {
+  '\u2018':"'", '\u2019':"'", '\u201C':'"', '\u201D':'"',
+  '\u2013':'-', '\u2014':'-', '\u2022':'-', '\u2026':'...',
+  '\u00A0':' ', '\u2192':'->', '\u2194':'<->', '\u00D7':'x',
+  '\u2264':'<=', '\u2265':'>=', '\u00B1':'+/-', '\u00BD':'1/2', '\u00B7':'.'
+};
+let pdfWidthCache = new Map();
+let pdfMeasureCtx = null;
+
+function pdfClean(s){
+  return String(s == null ? '' : s)
+    .replace(/[\u2018\u2019\u201C\u201D\u2013\u2014\u2022\u2026\u00A0\u2192\u2194\u00D7\u2264\u2265\u00B1\u00BD\u00B7]/g, c => PDF_CHAR_MAP[c] || '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+    .replace(/[ \t]{2,}/g, ' ');
+}
+function pdfEsc(s){
+  return pdfClean(s).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+}
+function pdfLatin1(s){
+  const u = new Uint8Array(s.length);
+  for(let i=0;i<s.length;i++) u[i] = s.charCodeAt(i) & 0xFF;
+  return u;
+}
+function pdfCat(list){
+  let n = 0;
+  list.forEach(a => { n += a.length; });
+  const out = new Uint8Array(n);
+  let p = 0;
+  list.forEach(a => { out.set(a, p); p += a.length; });
+  return out;
+}
+/* Lebar teks diukur dengan font Helvetica milik HP — jadi pembungkusan baris
+   sama dengan yang akan tampil di PDF (tanpa tabel lebar huruf manual). */
+function pdfTextWidth(text, size, bold){
+  const t = pdfClean(text);
+  const key = (bold ? 'b' : 'n') + size + '|' + t;
+  const cache = pdfWidthCache.get(key);
+  if(cache != null) return cache;
+  if(!pdfMeasureCtx){
+    pdfMeasureCtx = document.createElement('canvas').getContext('2d');
+  }
+  pdfMeasureCtx.font = (bold ? '700 ' : '400 ') + size + 'px Helvetica, Arial, sans-serif';
+  const w = pdfMeasureCtx.measureText(t).width;
+  if(pdfWidthCache.size > 3000) pdfWidthCache.clear();
+  pdfWidthCache.set(key, w);
+  return w;
+}
+
+function PdfDoc(){
+  this.pages = [];
+  this.current = null;
+  this.newPage();
+}
+PdfDoc.prototype.newPage = function(){
+  this.current = { ops: [], y: PDF_PT.MT };
+  this.pages.push(this.current);
+  return this.current;
+};
+PdfDoc.prototype.need = function(h){
+  if(this.current.y + h > PDF_PT.H - PDF_PT.MB) this.newPage();
+};
+PdfDoc.prototype.textAt = function(str, x, yFromTop, size, bold, underline){
+  const clean = pdfClean(str);
+  if(!clean.trim()) return 0;
+  const w = pdfTextWidth(clean, size, bold);
+  const y = PDF_PT.H - yFromTop;
+  this.current.ops.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + size + ' Tf 1 0 0 1 '
+    + x.toFixed(2) + ' ' + y.toFixed(2) + ' Tm (' + pdfEsc(clean) + ') Tj ET');
+  if(underline){
+    this.current.ops.push('0.7 w 0 G ' + x.toFixed(2) + ' ' + (y - 1.8).toFixed(2)
+      + ' m ' + (x + w).toFixed(2) + ' ' + (y - 1.8).toFixed(2) + ' l S');
+  }
+  return w;
+};
+PdfDoc.prototype.line = function(x1, y1, x2, y2, width){
+  this.current.ops.push((width || 0.7) + ' w 0 G ' + x1.toFixed(2) + ' ' + (PDF_PT.H - y1).toFixed(2)
+    + ' m ' + x2.toFixed(2) + ' ' + (PDF_PT.H - y2).toFixed(2) + ' l S');
+};
+PdfDoc.prototype.finish = function(title){
+  const pages = this.pages;
+  const n = pages.length || 1;
+  const total = PDF_PT.W;
+  pages.forEach((pg, i)=>{
+    const s = 'Halaman ' + (i + 1) + ' dari ' + n;
+    const w = pdfTextWidth(s, 8, false);
+    pg.ops.push('0.45 g BT /F1 8 Tf 1 0 0 1 ' + ((total - w) / 2).toFixed(2) + ' '
+      + (PDF_PT.MB - 26).toFixed(2) + ' Tm (' + pdfEsc(s) + ') Tj ET 0 g');
+  });
+
+  const objs = [];
+  const font1 = 3 + 2 * n;
+  const font2 = font1 + 1;
+  objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  objs[2] = '<< /Type /Pages /Kids ['
+    + pages.map((_, i)=> (3 + i) + ' 0 R').join(' ') + '] /Count ' + n + ' >>';
+  pages.forEach((pg, i)=>{
+    objs[3 + i] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '
+      + PDF_PT.W + ' ' + PDF_PT.H + '] /Resources << /Font << /F1 ' + font1
+      + ' 0 R /F2 ' + font2 + ' 0 R >> >> /Contents ' + (3 + n + i) + ' 0 R >>';
+    objs[3 + n + i] = { stream: pg.ops.join('\n') };
+  });
+  objs[font1] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  objs[font2] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  if(pdfClean(title)) objs[font2 + 1] = '<< /Title (' + pdfEsc(title) + ') /Producer (Aplikasi RT) >>';
+
+  const parts = [];
+  let offset = 0;
+  const put = u8 => { parts.push(u8); offset += u8.length; };
+  const putStr = s => put(pdfLatin1(s));
+  putStr('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const offsets = [];
+  for(let i = 1; i < objs.length; i++){
+    const o = objs[i];
+    if(o === undefined) continue;
+    offsets[i] = offset;
+    if(typeof o === 'string'){
+      putStr(i + ' 0 obj\n' + o + '\nendobj\n');
+    } else {
+      const body = o.stream;
+      const len = pdfLatin1(body).length;
+      putStr(i + ' 0 obj\n<< /Length ' + len + ' >>\nstream\n');
+      putStr(body);
+      putStr('\nendstream\nendobj\n');
+    }
+  }
+  const xrefPos = offset;
+  let xref = 'xref\n0 ' + objs.length + '\n0000000000 65535 f \n';
+  for(let i = 1; i < objs.length; i++){
+    xref += String(offsets[i] || 0).padStart(10, '0') + ' 00000 n \n';
+  }
+  putStr(xref);
+  putStr('trailer\n<< /Size ' + objs.length + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF\n');
+  return pdfCat(parts);
+};
+
+/* ---- Tata letak teks: dibungkus per kata, mendukung tebal & garis bawah ---- */
+function pdfWriteRuns(doc, atoms, o){
+  const size = o.size || 11;
+  const lineH = size * (o.lineHeight || 1.5);
+  const maxW = PDF_PT.W - PDF_PT.ML - PDF_PT.MR;
+  const words = [];
+  (atoms || []).forEach(a=>{
+    if(a.br){ words.push({ br:true }); return; }
+    String(a.t == null ? '' : a.t).split(/(\s+)/).forEach(p=>{
+      if(p !== '') words.push({ t:p, b:!!a.b, u:!!a.u, sp:/^\s+$/.test(p) });
+    });
+  });
+  let line = [], lineW = 0;
+  const emit = ()=>{
+    while(line.length && line[line.length - 1].sp){
+      lineW -= pdfTextWidth(line[line.length - 1].t, size, line[line.length - 1].b);
+      line.pop();
+    }
+    if(!line.length){ line = []; lineW = 0; return; }
+    doc.need(lineH);
+    const y = doc.current.y;
+    let x = PDF_PT.ML;
+    if(o.align === 'center') x = PDF_PT.ML + (maxW - lineW) / 2;
+    else if(o.align === 'right') x = PDF_PT.ML + (maxW - lineW);
+    line.forEach(w=>{
+      if(!w.sp) doc.textAt(w.t, x, y, size, w.b, w.u);
+      x += pdfTextWidth(w.t, size, w.b);
+    });
+    doc.current.y += lineH;
+    line = []; lineW = 0;
+  };
+  words.forEach(w=>{
+    if(w.br){
+      if(line.length) emit();
+      else { doc.need(lineH); doc.current.y += lineH; }
+      return;
+    }
+    const wt = pdfTextWidth(w.t, size, w.b);
+    if(!w.sp && line.length && lineW + wt > maxW) emit();
+    if(w.sp && !line.length) return;
+    line.push(w); lineW += wt;
+  });
+  if(line.length) emit();
+  doc.current.y += (o.spaceAfter == null ? 4 : o.spaceAfter);
+}
+
+function pdfRenderBlocks(doc, blocks){
+  (blocks || []).forEach(b=>{
+    if(!b) return;
+    if(b.type === 'space'){ doc.current.y += Math.max(0, Math.min(90, b.h)); return; }
+    if(b.type === 'break'){ doc.current.y += 12; return; }
+    if(b.type === 'rule'){
+      doc.need(10);
+      doc.line(PDF_PT.ML, doc.current.y, PDF_PT.W - PDF_PT.MR, doc.current.y, 0.7);
+      doc.current.y += 10;
+      return;
+    }
+    if(b.type === 'double'){
+      doc.need(12);
+      const y = doc.current.y;
+      doc.line(PDF_PT.ML, y, PDF_PT.W - PDF_PT.MR, y, 1.4);
+      doc.line(PDF_PT.ML, y + 2.6, PDF_PT.W - PDF_PT.MR, y + 2.6, 0.5);
+      doc.current.y += 12;
+      return;
+    }
+    if(b.type === 'table'){ pdfRenderTable(doc, b); return; }
+    pdfWriteRuns(doc, b.atoms || [], b);
+  });
+}
+
+function pdfRenderTable(doc, b){
+  const rowH = 15;
+  (b.rows || []).forEach(row=>{
+    if(!row || !row.length) return;
+    doc.need(rowH);
+    if(row.length === 1){
+      pdfWriteRuns(doc, [{ t: row[0].text, b: row[0].bold }],
+        { size:11, align: row[0].align === 'center' ? 'center' : 'left', spaceAfter:0 });
+      return;
+    }
+    const y = doc.current.y;
+    if(row.length === 2){
+      const a = row[0], c = row[1];
+      doc.textAt(a.text, PDF_PT.ML, y, 11, a.bold, false);
+      if(c.align === 'right'){
+        const w = pdfTextWidth(c.text, 11, c.bold);
+        doc.textAt(c.text, PDF_PT.W - PDF_PT.MR - w, y, 11, c.bold, false);
+      } else {
+        doc.textAt(c.text, PDF_PT.ML + 150, y, 11, c.bold, false);
+      }
+      doc.current.y += rowH;
+      return;
+    }
+    pdfWriteRuns(doc, [{ t: row.map(c=>c.text).join('   ') }], { size:10, spaceAfter:0 });
+  });
+  if(b.bordered){
+    doc.need(8);
+    doc.line(PDF_PT.ML, doc.current.y - 3, PDF_PT.W - PDF_PT.MR, doc.current.y - 3, 0.6);
+  }
+  doc.current.y += 6;
+}
+
+/* ---- HTML dokumen → daftar blok PDF ---- */
+const PDF_BLOCK_TAGS = { P:1, DIV:1, TABLE:1, H1:1, H2:1, H3:1, H4:1, H5:1, H6:1, PRE:1, UL:1, OL:1, LI:1, BLOCKQUOTE:1 };
+function pdfCssProp(style, prop){
+  const m = String(style || '').match(new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*([^;]+)', 'i'));
+  return m ? m[1].trim() : '';
+}
+function pdfWalkInline(el, fmt, out){
+  el.childNodes.forEach(n=>{
+    if(n.nodeType === 3){ out.push({ t: n.nodeValue, b: !!fmt.b, u: !!fmt.u }); return; }
+    if(n.nodeType !== 1) return;
+    const tag = n.tagName.toUpperCase();
+    if(tag === 'BR'){ out.push({ br:true }); return; }
+    if(tag === 'IMG' || tag === 'SCRIPT' || tag === 'STYLE') return;
+    const style = n.getAttribute('style') || '';
+    const f = { b: !!fmt.b, u: !!fmt.u };
+    if(tag === 'B' || tag === 'STRONG' || /font-weight\s*:\s*(bold|700)/i.test(style)) f.b = true;
+    if(tag === 'U' || /underline/i.test(style)) f.u = true;
+    pdfWalkInline(n, f, out);
+  });
+}
+function pdfAtomsToLines(atoms){
+  const lines = [[]];
+  atoms.forEach(a=>{
+    if(a.br){ lines.push([]); return; }
+    String(a.t == null ? '' : a.t).split('\n').forEach((part, i)=>{
+      if(i) lines.push([]);
+      if(part) lines[lines.length - 1].push({ t: part, b: a.b, u: a.u });
+    });
+  });
+  return lines;
+}
+function pdfTableBlock(table){
+  const rows = [];
+  table.querySelectorAll('tr').forEach(tr=>{
+    const cells = [];
+    tr.querySelectorAll('td,th').forEach(cell=>{
+      const style = cell.getAttribute('style') || '';
+      const atoms = [];
+      pdfWalkInline(cell, { b: cell.tagName === 'TH', u: false }, atoms);
+      const text = atoms.filter(a=>!a.br).map(a=>a.t).join('').replace(/\s+/g,' ').trim();
+      if(!text && !cells.length) return;
+      cells.push({
+        text,
+        align: (pdfCssProp(style,'text-align') || 'left').toLowerCase(),
+        bold: cell.tagName === 'TH' || /font-weight\s*:\s*(bold|700)/i.test(style)
+      });
+    });
+    if(cells.length) rows.push(cells);
+  });
+  const bordered = table.hasAttribute('border') || /border\s*:\s*\d/.test(table.getAttribute('style') || '');
+  return { type:'table', rows, bordered };
+}
+function pdfWalkBlock(el, ctx, out){
+  el.childNodes.forEach(n=>{
+    if(n.nodeType === 3){
+      const t = String(n.nodeValue || '').replace(/\s+/g,' ').trim();
+      if(t) out.push({ type:'p', atoms:[{ t }], size: ctx.size, align: ctx.align, spaceAfter: 4 });
+      return;
+    }
+    if(n.nodeType !== 1) return;
+    const tag = n.tagName.toUpperCase();
+    if(tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IMG') return;
+    if(tag === 'BR'){ out.push({ type:'break' }); return; }
+    if(tag === 'HR'){ out.push({ type:'rule' }); return; }
+
+    const style = n.getAttribute('style') || '';
+    const cls = n.getAttribute('class') || '';
+    const align = (pdfCssProp(style,'text-align') || ctx.align || 'left').toLowerCase();
+
+    if(/letter-kop/.test(cls)){
+      const inner = [];
+      pdfWalkBlock(n, { align:'center', size: ctx.size }, inner);
+      inner.forEach(x=>out.push(x));
+      out.push({ type:'double' });
+      return;
+    }
+    if(tag === 'TABLE'){ out.push(pdfTableBlock(n)); return; }
+
+    let hasBlock = false;
+    for(const c of n.children){
+      if(PDF_BLOCK_TAGS[c.tagName.toUpperCase()]){ hasBlock = true; break; }
+    }
+    if(hasBlock){ pdfWalkBlock(n, { align, size: ctx.size }, out); return; }
+
+    const mt = parseFloat(pdfCssProp(style,'margin-top'));
+    if(mt > 12) out.push({ type:'space', h: Math.min(56, mt * 0.75) });
+    const atoms = [];
+    pdfWalkInline(n, {
+      b: /font-weight\s*:\s*(bold|700)/i.test(style),
+      u: /underline/i.test(style)
+    }, atoms);
+    if(!atoms.length) return;
+    const fsRaw = parseFloat(pdfCssProp(style,'font-size'));
+    const size = fsRaw ? Math.max(9, Math.min(16, fsRaw * 0.75)) : ctx.size;
+    const pre = /pre-wrap/.test(style);
+    const lines = pre ? pdfAtomsToLines(atoms) : [atoms];
+    lines.forEach((lineAtoms, i)=>{
+      out.push({
+        type:'p',
+        atoms: lineAtoms.length ? lineAtoms : [{ t:' ' }],
+        size, align,
+        spaceAfter: i === lines.length - 1 ? 5 : 2
+      });
+    });
+  });
+}
+function pdfBlocksFromHTML(html){
+  const parsed = new DOMParser().parseFromString('<div id="pdf-root">' + html + '</div>', 'text/html');
+  const root = parsed.getElementById('pdf-root');
+  const out = [];
+  if(root) pdfWalkBlock(root, { align:'left', size:11 }, out);
+  return out;
+}
+function pdfFromHtml(html, title){
+  const doc = new PdfDoc();
+  pdfRenderBlocks(doc, pdfBlocksFromHTML(html));
+  return doc.finish(title);
+}
+/* ============ AKHIR MESIN PDF ============ */
+
+/* ---- Menyerahkan PDF ke HP: menu bagikan (Cetak / Simpan ke File / WA) ---- */
+function pdfCanShareFile(file){
+  try{
+    return !!(navigator.share && navigator.canShare && navigator.canShare({ files:[file] }));
+  }catch(e){ return false; }
+}
+function pdfDeliver(bytes, fileName, title){
+  const blob = new Blob([bytes], { type:'application/pdf' });
+  let file = null;
+  try{ file = new File([blob], fileName, { type:'application/pdf' }); }catch(e){ file = null; }
+  const download = ()=>{
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName; a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 8000);
+    return 'downloaded';
+  };
+  if(file && pdfCanShareFile(file)){
+    return navigator.share({ files:[file], title: title })
+      .then(()=> 'shared')
+      .catch(err=>{
+        if(err && err.name === 'AbortError') return 'cancel';
+        console.warn('Menu bagikan gagal, beralih ke unduhan', err);
+        return download();
+      });
+  }
+  return Promise.resolve(download());
+}
+/* Dokumen mana yang akan dibuatkan PDF — diambil dari pratinjau yang terbuka. */
+function pdfSourceFor(kind){
+  if(kind === 'surat'){
+    const el = document.getElementById('letter-content');
+    const s = STATE.surat.find(x=>x.id === suratTerakhirId) || STATE.surat[0];
+    if(!s || !el || !el.innerHTML.trim()){ toast('Buka suratnya dulu'); return null; }
+    return { html: el.innerHTML, title:'Surat Pengantar', fname: docFileName('Surat_Pengantar','pdf') };
+  }
+  if(kind === 'pengumuman'){
+    const p = (STATE.pengumuman || []).find(x=>x.id === pengumumanTerakhirId);
+    if(!p){ toast('Buka pengumumannya dulu'); return null; }
+    return { html: buildPengumumanHTML(p), title:'Pengumuman', fname: docFileName('Pengumuman','pdf') };
+  }
+  if(kind === 'undangan'){
+    const wrap = document.getElementById('undangan-letter-wrap');
+    if(!wrap || !wrap.innerHTML.trim()){ toast('Undangan ini berupa gambar — pakai "Simpan gambar"'); return null; }
+    return { html: wrap.innerHTML, title:'Surat Undangan', fname: docFileName('Surat_Undangan','pdf') };
+  }
+  if(kind === 'notulen'){
+    const n = (STATE.notulen || []).find(x=>x.id === notulenTerakhirId);
+    if(!n){ toast('Buka notulennya dulu'); return null; }
+    return { html: buildNotulenHTML(n), title:'Notulen Rapat', fname: docFileName('Notulen_Rapat','pdf') };
+  }
+  if(kind === 'laporan'){
+    return { html: buildLaporanKeuanganHTML(lkCollectData()), title:'Laporan Keuangan RT', fname: docFileName('Laporan_Keuangan','pdf') };
+  }
+  return null;
+}
+function cetakPDF(kind){
+  let src = null;
+  try{ src = pdfSourceFor(kind); }
+  catch(e){ errorToast('Gagal menyiapkan dokumen: ' + e.message); return; }
+  if(!src) return;
+  try{
+    const bytes = pdfFromHtml(src.html, src.title);
+    toast('PDF dibuat — membuka menu simpan / cetak...');
+    pdfDeliver(bytes, src.fname, src.title).then(res=>{
+      if(res === 'downloaded') toast('PDF tersimpan. Buka di File untuk mencetak atau mengirim.');
+      else if(res === 'shared') toast('Pilih "Cetak" untuk printer, atau "Simpan ke File" untuk PDF.');
+    });
+  }catch(e){
+    console.error('PDF gagal', e);
+    errorToast('Gagal membuat PDF: ' + e.message);
+  }
 }
 
 /* ---- ZIP sederhana (metode "store", tanpa kompresi) ---- */
@@ -4230,11 +4655,7 @@ function viewPengumuman(id){
   document.getElementById('pengumuman-content').innerHTML = buildPengumumanHTML(p);
   openSheet('sheet-pengumuman-preview');
 }
-function printPengumuman(){
-  const p = (STATE.pengumuman||[]).find(x=>x.id===pengumumanTerakhirId);
-  if(!p){ toast('Buka pengumumannya dulu'); return; }
-  printHTMLContent('Pengumuman', buildPengumumanHTML(p));
-}
+function printPengumuman(){ cetakPDF('pengumuman'); }
 
 /* ============ LAPORAN KEUANGAN (unduh PDF / Excel / Word) ============ */
 function lkSelectedMonthKey(){
@@ -4341,10 +4762,7 @@ function buildLaporanKeuanganHTML(d){
     </tr></table>
   `;
 }
-function printLaporanKeuangan(){
-  const d = lkCollectData();
-  printHTMLContent('Laporan Keuangan RT', buildLaporanKeuanganHTML(d));
-}
+function printLaporanKeuangan(){ cetakPDF('laporan'); }
 function ensureScriptLoaded(src, globalCheck){
   return new Promise((resolve,reject)=>{
     if(globalCheck()) return resolve();
@@ -4755,10 +5173,7 @@ function kirimLampiran2WA(){
   const text = document.getElementById('undangan-lampiran2-text').textContent;
   openWA(`https://wa.me/?text=${encodeURIComponent(text)}`);
 }
-function printSuratUndangan(){
-  const content = document.getElementById('undangan-letter-wrap').innerHTML;
-  printHTMLContent('Surat Undangan', content);
-}
+function printSuratUndangan(){ cetakPDF('undangan'); }
 let undanganTerakhirId = null;
 /* Teks WA untuk undangan resmi (bukan poster Caos Pemut). */
 function buildSuratUndanganWA(u){
@@ -4848,6 +5263,8 @@ function renderUndanganPreview(u){
   document.getElementById('undangan-letter-actions').style.display = isCaos ? 'none' : '';
   const waRow = document.getElementById('undangan-letter-wa-row');
   if(waRow) waRow.style.display = isCaos ? 'none' : '';
+  const hintRow = document.getElementById('undangan-letter-hint');
+  if(hintRow) hintRow.style.display = isCaos ? 'none' : '';
   if(isCaos){
     document.getElementById('undangan-canvas-wrap').innerHTML = buildUndanganHTML(u);
   } else {
@@ -4874,19 +5291,29 @@ async function downloadUndangan(){
     link.click();
   }catch(e){ console.error(e); toast('Gagal membuat gambar'); }
 }
-/* Poster undangan Caos Pemut berupa gambar — untuk cetak/PDF dimasukkan ke
-   halaman A4 (poster A4 dulu baru dicetak), jadi hasilnya tetap rapi. */
-async function printPosterUndangan(){
-  toast('Menyiapkan pratinjau cetak...');
+/* Poster undangan Caos Pemut berupa GAMBAR (bukan teks), jadi tombol cetaknya
+   membuka menu bagikan HP dengan berkas gambar — di dalamnya ada "Cetak" dan
+   "Simpan ke File"/"Simpan Gambar". */
+async function cetakPosterUndangan(){
+  toast('Menyiapkan gambar poster...');
   try{
     const canvas = await renderUndanganToCanvas();
-    const img = '<div style="text-align:center;">'
-      + '<img src="' + canvas.toDataURL('image/png') + '" style="width:100%;max-width:180mm;height:auto;">'
-      + '</div>';
-    printHTMLContent('Undangan Kumpulan', img);
+    const blob = await new Promise(r=>canvas.toBlob(r, 'image/png'));
+    const file = new File([blob], 'undangan-kumpulan-rt.png', {type:'image/png'});
+    if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:'Undangan Kumpulan RT'});
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'undangan-kumpulan-rt.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 8000);
+    toast('Gambar tersimpan — buka di Galeri untuk mencetak');
   }catch(e){
+    if(e && e.name === 'AbortError') return;
     console.error(e);
-    toast('Gagal menyiapkan cetak — pakai "Simpan gambar" lalu cetak dari Galeri');
+    toast('Gagal menyiapkan gambar — pakai "Simpan gambar"');
   }
 }
 async function shareUndanganWA(){
@@ -5278,11 +5705,7 @@ ${n.isi||'-'}
 ${n.keputusan||'-'}
 ${n.nomor?('\n_Nomor: '+n.nomor+'_'):''}`;
 }
-function printNotulen(){
-  const n = (STATE.notulen||[]).find(x=>x.id===notulenTerakhirId);
-  if(!n){ toast('Buka notulennya dulu'); return; }
-  printHTMLContent('Notulen Rapat', buildNotulenHTML(n));
-}
+function printNotulen(){ cetakPDF('notulen'); }
 function salinTeksNotulen(){
   const n = (STATE.notulen||[]).find(x=>x.id===notulenTerakhirId);
   if(!n){ toast('Buka notulennya dulu'); return; }
@@ -5701,36 +6124,6 @@ if('serviceWorker' in navigator){
     });
   });
 }
-
-/* AREA CETAK — diisi dokumen yang akan dicetak, lalu window.print() dipanggil.
-   Sebelumnya UI disimpan dulu supaya dialog cetak tidak mengganggu aplikasi. */
-let PRINT_TITLE_BEFORE = null;
-function printHTMLContent(title, content){
-  const area = document.getElementById('print-area');
-  if(!area){ toast('Bagian cetak tidak ditemukan — muat ulang aplikasi'); return; }
-  PRINT_TITLE_BEFORE = document.title;
-  area.innerHTML = '<div class="letter-page">' + content + '</div>';
-  document.title = title || 'Dokumen RT';
-  // Hitung tata letak dulu supaya isi dokumen sudah ada saat dialog cetak dibuka.
-  void area.offsetHeight;
-  const restore = ()=>{
-    document.title = PRINT_TITLE_BEFORE || 'Aplikasi RT';
-    setTimeout(()=>{ area.innerHTML = ''; }, 800);
-  };
-  // PENTING: window.print() dipanggil LANGSUNG dari klik pengguna (bukan lewat
-  // setTimeout) — di iPhone/PWA, pemanggilan yang tertunda bisa diabaikan
-  // sehingga tombol Cetak/PDF terasa tidak ada aksinya.
-  try{
-    window.print();
-  }catch(e){
-    console.error('Print gagal', e);
-    toast('Gagal membuka dialog cetak. Coba lagi, atau pakai tombol Unduh Word.');
-  }
-  if('onafterprint' in window) window.addEventListener('afterprint', restore, { once:true });
-  setTimeout(restore, 6000);
-}
 </script>
-<!-- AREA CETAK: hanya bagian ini yang tercetak (lihat @media print) -->
-<div id="print-area"></div>
 </body>
 </html>

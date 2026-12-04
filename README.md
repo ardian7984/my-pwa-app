@@ -40,12 +40,16 @@ kas ke WhatsApp.
 Notulen bisa dicetak/PDF dengan kop surat RT, disalin sebagai teks, diunduh
 sebagai Word (.docx), atau dikirim ke WhatsApp.
 
-## Cetak / PDF, Word, dan WhatsApp (surat, undangan, pengumuman, notulen)
+## PDF, Word, dan WhatsApp (surat, undangan, pengumuman, notulen)
 
 Setiap dokumen punya tombol yang sama:
 
-- **🖨️ Cetak / PDF** — membuka dialog cetak HP. Di iPhone pilih **Cetak**
-  (AirPrint) atau **Simpan ke File / Print to PDF** untuk menyimpan sebagai PDF.
+- **🖨️ PDF / Cetak** — aplikasi membuat berkas PDF sendiri di HP (tanpa
+  library, tanpa internet), lalu menyerahkannya ke **menu bagikan HP**. Di
+  menu itu ada **Cetak** (AirPrint) dan **Simpan ke File** untuk menyimpan
+  PDF-nya; berkas PDF-nya juga bisa langsung dikirim ke WhatsApp sebagai
+  lampiran. Ini dipakai karena `window.print()` **tidak melakukan apa pun** di
+  iPhone saat aplikasi dibuka dari Home Screen (mode standalone).
 - **📄 Unduh Word (.docx)** — file Word asli dibuat **di HP sendiri, tanpa
   internet** (ZIP + WordprocessingML ditulis langsung oleh aplikasi), jadi bisa
   dibuka, **diimpor**, dan diedit di Microsoft Word, WPS, atau Google Docs.
@@ -100,6 +104,12 @@ menguji berkas terbaru, bukan salinan dari cache.
 keabsahan XML `word/document.xml`, dan apakah isi surat (kop, nomor, tabel NIK,
 bold, garis bawah, ukuran A4) benar-benar ikut tertulis. Semua pemeriksaan harus
 PASS.
+
+`pdfcheck.html` menguji mesin PDF: header `%PDF-1.4`, tabel `xref` (setiap
+offset harus menunjuk objek yang benar), panjang tiap `/Length` stream,
+jumlah halaman, teks yang harus ada di dalam berkas, footer nomor halaman, dan
+penambahan halaman otomatis untuk dokumen panjang. Halaman ini juga menyediakan
+tombol unduh hasil ujinya supaya bisa dibuka di pembaca PDF.
 
 ## Menjalankan / deploy
 

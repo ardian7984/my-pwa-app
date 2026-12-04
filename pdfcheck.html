@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji mesin PDF (surat, pengumuman, notulen)</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #peek{font-size:11px;color:#94A3B8;max-height:260px;overflow:auto;border:1px solid #1E293B;border-radius:8px;padding:8px;}
+  button{margin:6px 6px 0 0;padding:8px 12px;border-radius:8px;border:1px solid #334155;background:#1E293B;color:#E2E8F0;font-family:inherit;font-size:12px;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="unduh"></div>
+<pre id="peek"></pre>
+<script>
+const out = document.getElementById('out');
+const unduh = document.getElementById('unduh');
+const peek = document.getElementById('peek');
+const lines = [];
+function log(t, cls){
+  lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t);
+  out.innerHTML = lines.join('\n');
+}
+function pass(ok, label){
+  log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad');
+  return ok;
+}
+const latin = u8 => { let s = ''; for(let i=0;i<u8.length;i++) s += String.fromCharCode(u8[i]); return s; };
+
+(async function(){
+  let html = '', code = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>', CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+
+  try{
+    new Function(code);
+    log('SINTAKS index.html: OK', 'ok');
+  }catch(e){
+    log('SINTAKS index.html: ERROR → ' + e.message, 'bad');
+    return;
+  }
+
+  /* Ambil bagian mesin PDF saja, lalu jalankan di halaman ini. */
+  const A = code.indexOf('/* ============ MESIN PDF');
+  const B = code.indexOf('/* ============ AKHIR MESIN PDF ============ */');
+  if(A < 0 || B < 0){
+    log('GAGAL penanda mesin PDF tidak ditemukan (A=' + A + ', B=' + B + ')', 'bad');
+    return;
+  }
+  log('Mesin PDF: ' + (B - A) + ' karakter', 'hdr');
+  try{
+    eval(code.slice(A, B));
+    log('PASS eval mesin PDF: OK', 'ok');
+  }catch(e){
+    log('GAGAL eval mesin PDF: ' + e.message, 'bad');
+    return;
+  }
+
+  /* ---------- Pemeriksa struktur berkas PDF ---------- */
+  let semuaLulus = true;
+  function periksa(label, bytes, opsi){
+    const str = latin(bytes);
+    log('', null);
+    log('-- ' + label + ' (' + bytes.length + ' byte)', 'hdr');
+    semuaLulus = pass(str.startsWith('%PDF-1.4'), 'header %PDF-1.4') && semuaLulus;
+    semuaLulus = pass(str.slice(-40).indexOf('%%EOF') >= 0, 'diakhiri %%EOF') && semuaLulus;
+
+    const sx = str.match(/startxref\s+(\d+)/);
+    semuaLulus = pass(!!sx && str.slice(+sx[1], +sx[1] + 4) === 'xref', 'startxref menunjuk ke tabel xref') && semuaLulus;
+
+    const xm = str.match(/xref\n0 (\d+)\n/);
+    const jumlah = xm ? +xm[1] : 0;
+    semuaLulus = pass(jumlah > 5, 'tabel xref berisi ' + jumlah + ' objek') && semuaLulus;
+
+    let offsetOk = true, offsetGagal = '';
+    if(xm){
+      const rows = str.slice(str.indexOf(xm[0]) + xm[0].length).split('\n');
+      for(let k = 1; k < jumlah; k++){
+        const off = parseInt((rows[k] || '').slice(0, 10), 10);
+        const head = str.slice(off, off + 18);
+        if(!new RegExp('^' + k + ' 0 obj').test(head)){ offsetOk = false; offsetGagal = 'objek ' + k + ' → "' + head.replace(/\n/g,' ') + '"'; break; }
+      }
+    }
+    semuaLulus = pass(offsetOk, 'setiap offset xref menunjuk objeknya' + (offsetOk ? '' : ' (' + offsetGagal + ')')) && semuaLulus;
+
+    let lengthOk = true, jumlahStream = 0;
+    const re = /(\d+) 0 obj\n<< \/Length (\d+) >>\nstream\n/g;
+    let m;
+    while((m = re.exec(str)) !== null){
+      const mulai = m.index + m[0].length;
+      const akhir = str.indexOf('\nendstream', mulai);
+      jumlahStream++;
+      if(akhir - mulai !== +m[2]) lengthOk = false;
+    }
+    semuaLulus = pass(lengthOk && jumlahStream > 0, '/Length ' + jumlahStream + ' stream sesuai isinya') && semuaLulus;
+
+    const halaman = (str.match(/\/Type \/Page[^s]/g) || []).length;
+    semuaLulus = pass(halaman === opsi.halaman, 'jumlah halaman ' + halaman + ' (diharapkan ' + opsi.halaman + ')') && semuaLulus;
+    semuaLulus = pass(str.indexOf('/Count ' + halaman) >= 0, '/Count pohon halaman cocok') && semuaLulus;
+
+    (opsi.teks || []).forEach(t=>{
+      semuaLulus = pass(str.indexOf(t) >= 0, 'teks "' + t + '" ada di dalam berkas') && semuaLulus;
+    });
+    if(opsi.bold) semuaLulus = pass(/\/F2 \d/.test(str), 'memakai font tebal (/F2)') && semuaLulus;
+    semuaLulus = pass(str.indexOf('Halaman 1 dari ' + opsi.halaman) >= 0, 'footer nomor halaman') && semuaLulus;
+
+    /* Contoh isi stream untuk diperiksa mata */
+    const c = str.match(/stream\n([\s\S]{0,900}?)\nendstream/);
+    if(c && !peek.textContent) peek.textContent = 'Contoh isi stream halaman 1:\n\n' + c[1];
+
+    const blob = new Blob([bytes], { type:'application/pdf' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = opsi.nama;
+    a.textContent = '⬇️ ' + opsi.nama;
+    a.style.marginRight = '10px';
+    unduh.appendChild(a);
+  }
+
+  /* ---------- Dokumen contoh ---------- */
+  const kop = '<div class="letter-kop" style="display:flex;align-items:center;gap:14px;text-align:center;">'
+    + '<img src="data:image/png;base64,AAA" style="width:64px;height:64px;">'
+    + '<div style="flex:1;"><p class="rt-name" style="margin:0;">KELURAHAN KEPEK</p>'
+    + '<p class="rt-name" style="margin:0;">RUKUN TETANGGA 01</p>'
+    + '<p class="rt-addr" style="margin:2px 0 0;">JL. JAMBU, KEPEK, WONOSARI 55813</p></div></div>';
+
+  const surat = kop
+    + '<p style="text-align:center;font-weight:700;text-decoration:underline;margin:16px 0 2px;">SURAT PENGANTAR</p>'
+    + '<p style="text-align:center;margin:0 0 16px;">Nomor: 001/SP-RT01/XI/2026</p>'
+    + '<p>Yang bertanda tangan di bawah ini, Ketua RT 01, dengan ini menerangkan bahwa:</p>'
+    + '<table style="width:100%;margin:10px 0 16px;">'
+    +   '<tr><td style="width:130px;">Nama</td><td>: SUNARDI, SE.</td></tr>'
+    +   '<tr><td>NIK</td><td>: 3174011203800004</td></tr>'
+    +   '<tr><td>Tempat, Tgl Lahir</td><td>: JAKARTA, 12 Maret 1980</td></tr>'
+    + '</table>'
+    + '<p>Surat ini dibuat untuk keperluan <b>Pembuatan KTP</b>.</p>'
+    + '<p style="margin-top:60px;font-weight:700;text-decoration:underline;">KUSWANDI</p>';
+
+  const pengumuman = kop
+    + '<p style="text-align:center;font-weight:700;text-decoration:underline;margin:16px 0 2px;">PENGUMUMAN</p>'
+    + '<p style="text-align:center;margin:0 0 16px;">Nomor: PGM/2026</p>'
+    + '<p style="font-weight:700;font-size:14px;margin:0 0 10px;">Kerja Bakti Bersih Lingkungan</p>'
+    + '<div style="white-space:pre-wrap;margin:0 0 16px;">Diberitahukan kepada seluruh warga RT 01\n'
+    +   'bahwa akan dilaksanakan kerja bakti pada:\n\n'
+    +   'Hari/Tanggal : Minggu, 7 Desember 2026\nWaktu : 07.00 WIB\nTempat : Sepanjang Jalan Jambu</div>'
+    + '<p>Demikian pengumuman ini kami sampaikan.</p>';
+
+  let panjang = '';
+  for(let i = 1; i <= 40; i++){
+    panjang += '<p>Paragraf ke-' + i + ' pembahasan rapat warga mengenai iuran, bank sampah, dan kas RT '
+      + 'yang sengaja dibuat panjang untuk menguji pembungkusan baris serta penambahan halaman otomatis pada berkas PDF.</p>';
+  }
+  const notulen = kop
+    + '<p style="text-align:center;font-weight:700;text-decoration:underline;margin:16px 0 2px;">NOTULEN RAPAT</p>'
+    + '<p style="text-align:center;margin:0 0 16px;">Nomor: 001/NT-RT01/XI/2026</p>'
+    + panjang;
+
+  log('', null);
+  log('== Uji berkas PDF', 'hdr');
+  try{
+    periksa('Surat Pengantar', pdfFromHtml(surat, 'Surat Pengantar'), {
+      halaman: 1,
+      teks: ['SURAT PENGANTAR', 'Nomor: 001/SP-RT01/XI/2026', 'SUNARDI, SE.', '3174011203800004', 'Pembuatan KTP'],
+      bold: true,
+      nama: 'uji-surat.pdf'
+    });
+    periksa('Pengumuman (isi multi-baris)', pdfFromHtml(pengumuman, 'Pengumuman'), {
+      halaman: 1,
+      teks: ['PENGUMUMAN', 'Kerja Bakti Bersih Lingkungan', 'Minggu, 7 Desember 2026', '07.00 WIB'],
+      nama: 'uji-pengumuman.pdf'
+    });
+    periksa('Notulen panjang (otomatis 2+ halaman)', pdfFromHtml(notulen, 'Notulen Rapat'), {
+      halaman: 2,
+      teks: ['NOTULEN RAPAT', 'Paragraf ke-1', 'Paragraf ke-40'],
+      nama: 'uji-notulen.pdf'
+    });
+  }catch(e){
+    log('GAGAL membuat PDF: ' + e.message, 'bad');
+    semuaLulus = false;
+  }
+
+  log('', null);
+  if(semuaLulus) log('SEMUA PEMERIKSAAN LOLOS', 'ok');
+  else log('ADA PEMERIKSAAN YANG GAGAL', 'bad');
+})();
+</script>
+</body>
+</html>
