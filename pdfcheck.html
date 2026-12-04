@@ -166,9 +166,10 @@ const latin = u8 => { let s = ''; for(let i=0;i<u8.length;i++) s += String.fromC
   try{
     const asetLogo = buatAsetUji('#0E9F6E', 96, 96);
     const asetAksara = buatAsetUji('#B45309', 260, 40);
-    DOC_ASSET_BY_SRC['data:image/png;base64,AAA'] = asetLogo;
-    DOC_ASSET_BY_SRC['data:image/png;base64,BBB'] = asetAksara;
-    log('Aset gambar uji disiapkan (logo 96x96, aksara 260x40)', 'ok');
+    const ok1 = docDaftarkanAset('data:image/png;base64,AAA', asetLogo);
+    const ok2 = docDaftarkanAset('data:image/png;base64,BBB', asetAksara);
+    log((ok1 && ok2 ? 'PASS' : 'GAGAL') + ' Aset gambar uji disiapkan (logo 96x96, aksara 260x40)', ok1 && ok2 ? 'ok' : 'bad');
+    if(!(ok1 && ok2)) semuaLulus = false;
   }catch(e){
     log('GAGAL menyiapkan aset gambar uji: ' + e.message, 'bad');
     semuaLulus = false;

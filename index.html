@@ -4033,6 +4033,35 @@ function docAssetForSrc(src){
   const s = String(src || '');
   return DOC_ASSET_BY_SRC[s.slice(0, 120)] || DOC_ASSET_BY_SRC[s] || null;
 }
+/* Mendaftarkan aset gambar untuk sebuah alamat gambar. Dipakai docLoadAsset()
+   dan juga halaman uji (pdfcheck/dokcheck) yang perlu menyuntikkan gambar
+   tiruan — peta di atas tidak bisa diakses langsung dari luar eval. */
+function docDaftarkanAset(src, asset){
+  const kunci = String(src || '').slice(0, 120);
+  if(!kunci || !asset || !asset.bytes) return false;
+  DOC_ASSET_BY_SRC[kunci] = asset;
+  return true;
+}
+/* Apakah dokumen memuat gambar (logo/aksara) yang asetnya belum siap? */
+function docGambarKurang(html){
+  const re = /<img[^>]+src="([^"]+)"/gi;
+  let m;
+  while((m = re.exec(String(html || ''))) !== null){
+    if(!docAssetForSrc(m[1])) return true;
+  }
+  return false;
+}
+/* Cegah kop tercetak TANPA logo/aksara tanpa penjelasan: kalau aset belum
+   siap, minta pengguna menekan sekali lagi (aset dimuat ulang saat itu). */
+let docAsetPercobaan = 0;
+function docPastikanAset(html){
+  if(!docGambarKurang(html)) return true;
+  if(docAsetPercobaan >= 2) return true;   // jangan halangi terus; lanjut tanpa gambar
+  docAsetPercobaan++;
+  docSiapkanAset();
+  toast('Logo & aksara Jawa sedang disiapkan — tunggu sebentar, lalu tekan tombolnya sekali lagi');
+  return false;
+}
 async function docSiapkanAset(){
   try{
     if(!DOC_ASSETS.logo && typeof LOGO_SRC !== 'undefined'){
@@ -4508,6 +4537,7 @@ function cetakPDF(kind){
   try{ src = pdfSourceFor(kind); }
   catch(e){ errorToast('Gagal menyiapkan dokumen: ' + e.message); return; }
   if(!src) return;
+  if(!docPastikanAset(src.html)) return;
   try{
     const bytes = pdfFromHtml(src.html, src.title);
     toast('PDF dibuat — membuka menu simpan / cetak...');
@@ -4796,6 +4826,7 @@ function buildDocxBlob(bodyHTML){
   return zipStoreArchive(parts);
 }
 function downloadDocxFromHTML(filename, bodyHTML){
+  if(!docPastikanAset(bodyHTML)) return;
   try{
     const blob = buildDocxBlob(bodyHTML);
     const a = document.createElement('a');

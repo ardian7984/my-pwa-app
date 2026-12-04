@@ -182,7 +182,8 @@ function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t)
     for(let i=0;i<bin.length;i++) by[i] = bin.charCodeAt(i);
     return { bytes: by, w, h, aspect: w / h };
   }
-  DOC_ASSET_BY_SRC['data:image/png;base64,AAA'] = asetUjiWarna('#0E9F6E', 96, 96);
+  const okAset = docDaftarkanAset('data:image/png;base64,AAA', asetUjiWarna('#0E9F6E', 96, 96));
+  log((okAset ? 'PASS' : 'GAGAL') + ' aset gambar uji didaftarkan', okAset ? 'ok':'bad');
 
   const imgsUji = [];
   const bodyUji = htmlToWordML(sampleHTML, imgsUji);
