@@ -4196,7 +4196,8 @@ PdfDoc.prototype.finish = function(title){
 function pdfWriteRuns(doc, atoms, o){
   const size = o.size || 11;
   const lineH = size * (o.lineHeight || 1.5);
-  const maxW = PDF_PT.W - PDF_PT.ML - PDF_PT.MR;
+  const indent = o.indent || 0;
+  const maxW = PDF_PT.W - PDF_PT.ML - PDF_PT.MR - indent;
   const words = [];
   (atoms || []).forEach(a=>{
     if(a.br){ words.push({ br:true }); return; }
@@ -4225,9 +4226,9 @@ function pdfWriteRuns(doc, atoms, o){
     runs.forEach(r=>{ r.w = pdfTextWidth(r.text, size, r.b); });
     const lebar = runs.reduce((s, r)=> s + r.w, 0);
     const y = PDF_PT.H - doc.current.y;
-    let x = PDF_PT.ML;
-    if(o.align === 'center') x = PDF_PT.ML + (maxW - lebar) / 2;
-    else if(o.align === 'right') x = PDF_PT.ML + (maxW - lebar);
+    let x = PDF_PT.ML + indent;
+    if(o.align === 'center') x = PDF_PT.ML + indent + (maxW - lebar) / 2;
+    else if(o.align === 'right') x = PDF_PT.ML + indent + (maxW - lebar);
     let ops = 'BT 1 0 0 1 ' + x.toFixed(2) + ' ' + y.toFixed(2) + ' Tm';
     let font = '';
     const garisBawah = [];
@@ -4291,12 +4292,13 @@ function pdfRenderBlocks(doc, blocks){
     }
     if(b.type === 'img'){
       const h = b.h || 15;
-      const maxW = PDF_PT.W - PDF_PT.ML - PDF_PT.MR;
+      const indent = b.indent || 0;
+      const maxW = PDF_PT.W - PDF_PT.ML - PDF_PT.MR - indent;
       const w = Math.min(maxW, h * (b.asset.aspect || 1));
       doc.need(h + 6);
-      let x = PDF_PT.ML;
-      if(b.align === 'center') x = PDF_PT.ML + (maxW - w) / 2;
-      else if(b.align === 'right') x = PDF_PT.W - PDF_PT.MR - w;
+      let x = PDF_PT.ML + indent;
+      if(b.align === 'center') x += (maxW - w) / 2;
+      else if(b.align === 'right') x += (maxW - w);
       doc.drawImage(b.asset, x, doc.current.y, w, h);
       doc.current.y += h + 4;
       return;
@@ -4424,6 +4426,9 @@ function pdfWalkBlock(el, ctx, out){
       pdfWalkBlock(n, { align:'center', size: ctx.size }, inner);
       inner.forEach(x=>{
         if(x.type === 'img' && x.asset === logo) return;
+        // Teks kop digeser sejauh lebar logo + jarak, supaya sumbu tengahnya
+        // sama dengan tampilan layar (logo 64px + jarak 14px ≈ 58 pt).
+        if(x.type === 'p' || x.type === 'img') x.indent = 58;
         out.push(x);
       });
       out.push({ type:'double' });
