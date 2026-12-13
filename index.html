@@ -1209,6 +1209,9 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
       <button class="menu-item menu-admin-only" onclick="closeSheet('sheet-menu'); goto('undangan')">
         <span class="mi-ico">🗓️</span><span><b>Undangan Kumpulan</b><small>Caos pemut, rapat, kerja bakti</small></span>
       </button>
+      <button class="menu-item" onclick="closeSheet('sheet-menu'); openSheet('sheet-pranoto')">
+        <span class="mi-ico">📋</span><span><b>Naskah MC Malam Minggu Legi</b><small>Pranoto adicoro sarasehan warga</small></span>
+      </button>
       <button class="menu-item" onclick="closeSheet('sheet-menu'); openPengumumanList()">
         <span class="mi-ico">📢</span><span><b>Pengumuman</b><small>Informasi untuk warga</small></span>
       </button>
@@ -1225,6 +1228,43 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
         <span class="mi-ico">🚪</span><span><b>Keluar</b><small>Ganti akun pengurus / warga</small></span>
       </button>
     </div>
+  </div>
+</div>
+
+<!-- SHEET: naskah MC yang nyaman dibaca di HP -->
+<div class="sheet-backdrop hidden" id="sheet-pranoto" onclick="closeOnBackdrop(event,'sheet-pranoto')">
+  <div class="sheet" onclick="event.stopPropagation()" style="max-height:95dvh;">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div class="sheet-title">Pranoto Adicoro</div><button class="icon-btn" onclick="closeSheet('sheet-pranoto')" aria-label="Tutup naskah MC">✕</button></div>
+    <div style="font-size:13px;color:var(--ink-soft);margin-bottom:16px;">Sarasehan kumpul warga RT 01 · Malam Minggu Legi</div>
+    <article style="font-size:18px;line-height:1.75;overflow-wrap:break-word;">
+      <p><b>Assalamualaikum Wr. Wb.</b></p>
+      <p>Monggo kito sareng-sareng ngaturaken puji syukur wonten ngarsanipun Allah SWT ingkang sampun maringi kito mapinten-pinten rahmat, taufiq hidayah soho inayah dumateng kito sedoyo, saenggo wonten dalu puniko kito saged kempal wonten acoro sarasehan warga RT 01 kanthi mboten wonten halangan satunggal menopo.</p>
+      <p>Wonten mriki kulo minangka pranoto adicoro badhe maosaken susunan acoro wonten dalu meniko:</p>
+      <h3 style="font-size:18px;color:var(--primary-dark);margin-bottom:6px;">Susunan acoro</h3>
+      <ol style="padding-left:26px;margin-top:0;font-weight:600;">
+        <li>Atur pambuko</li>
+        <li>Atur pangandikan saking Ketua RT 01</li>
+        <li>Warna sari</li>
+        <li>Laporan keuangan dipunlajengaken arisan</li>
+        <li>Panutup</li>
+      </ol>
+      <h3 style="font-size:18px;color:var(--primary-dark);">1. Atur pambuko</h3>
+      <p>Sumonggo gandeng wedal sampun dungkap ndalu, acoro enggal kito wiwiti. Mlebet wonten acoro ingkang sepisan inggih meniko atur pambuko. Monggo adicoro meniko kito purwakani kanthi waosan basmallah. Dene ingkang angrasuk agami sanesipun Islam, kulo sumanggaaken. Monggo kito maos basmallah sesarengan.</p>
+      <p>Maturnuwun, mugi kanthi waosan basmallah meniko acoro saged lumampah kanthi sae. Amin.</p>
+      <h3 style="font-size:18px;color:var(--primary-dark);">2. Atur pangandikan Ketua RT</h3>
+      <p>Nyandak adicoro ingkang ongko kalih inggih meniko atur pangandikan saking Ketua RT 01 dumateng Bapak Kuswandi. Wekdal kulo sumanggaaken.</p>
+      <p>Maturnuwun dumateng Bapak Kuswandi ingkang sampun atur pangandiko.</p>
+      <h3 style="font-size:18px;color:var(--primary-dark);">3. Warna sari</h3>
+      <p>Nyandak adicoro ingkang ongko tigo inggih warna sari. Wekdal kulo aturaken kagem bapak-bapak.</p>
+      <h3 style="font-size:18px;color:var(--primary-dark);">4. Laporan keuangan lan arisan</h3>
+      <p>Nyandak adicoro ingkang ongko sekawan inggih puniko laporan keuangan dumateng Bapak Bagas Wiranata. Wekdal kulo aturaken sakcekapipun.</p>
+      <p>Matur nuwun dumateng Bapak Bagas Wiranata. Saklajengipun dumateng <b>Bapak Manto</b>, wekdal arisan kulo aturaken. Matur nuwun dumateng Bapak Manto ingkang sampun kerso mimpin arisan.</p>
+      <h3 style="font-size:18px;color:var(--primary-dark);">5. Panutup</h3>
+      <p>Acoro ingkang pungkasan inggih meniko penutup. Sakderengipun kulo tutup, kulo badhe waosaken kesimpulan ing ndalu meniko. Monggo acoro ing dalu puniko kito tutup kanthi waosan hamdalah sesarengan.</p>
+      <p>Mekaten saking kawulo. Menawi wonten atur engkang kirang mranani dumateng penggalih panjenengan sedoyo, kulo nyuwun agunging pangapunten.</p>
+      <p><b>Wassalamualaikum Wr. Wb.</b></p>
+    </article>
   </div>
 </div>
 
