@@ -64,6 +64,7 @@ const tunggu = ms => new Promise(r => setTimeout(r, ms));
   log('Bagian sinkronisasi: ' + blok.length + ' karakter', 'hdr');
 
   const K = { cfg:'rt-app-sync-cfg', queue:'rt-app-sync-queue', batch:'rt-app-sync-batch', last:'rt-app-last-sync' };
+  const DEFAULT_SYNC_CFG = { url:'https://bawaan.test/sync', token:'bawaan' };
   localStorage.setItem(K.cfg, JSON.stringify({ url:'https://contoh.test/sync', token:'uji' }));
   localStorage.removeItem(K.queue); localStorage.removeItem(K.batch); localStorage.removeItem(K.last);
 
