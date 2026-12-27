@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -71,3 +71,17 @@ jobs:
           name: Aplikasi-RT-APK
           path: aplikasi-rt.apk
           if-no-files-found: error
+
+      - name: Terbitkan APK di Rilis GitHub (tautan unduh tetap)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-terbaru"
+          CATATAN="APK Aplikasi RT untuk Android. Unduh aplikasi-rt.apk lalu pasang di HP. Dibangun otomatis dari commit ${GITHUB_SHA}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" aplikasi-rt.apk --clobber
+            gh release edit "$TAG" --notes "$CATATAN"
+          else
+            gh release create "$TAG" aplikasi-rt.apk --title "Aplikasi RT — APK siap pasang" --notes "$CATATAN"
+          fi
+          echo "Tautan unduh: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/aplikasi-rt.apk"

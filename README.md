@@ -9,6 +9,13 @@ masing-masing (localStorage) dan bisa disinkronkan lewat Google Sheets
 Berkas utama hanya tiga: `index.html` (seluruh aplikasi), `sw.js` (service
 worker untuk offline + auto-update), dan `manifest.json` (identitas PWA).
 
+**Tautan siap dibagikan ke warga** (lihat juga `tautan.md`):
+
+- Aplikasi web (PWA): https://ardian7984.github.io/my-pwa-app/
+- Unduh APK Android langsung:
+  https://github.com/ardian7984/my-pwa-app/releases/latest/download/aplikasi-rt.apk
+- Semua rilis APK: https://github.com/ardian7984/my-pwa-app/releases
+
 ## APK Android siap pasang
 
 Folder `android/` berisi pembungkus Android (WebView) yang **membundel** seluruh
