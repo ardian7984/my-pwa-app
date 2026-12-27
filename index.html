@@ -602,6 +602,7 @@
       <button class="quick-btn" onclick="goto('notulen')"><span class="qi">📝</span> Buat notulen</button>
       <button class="quick-btn menu-admin-only" onclick="goto('surat')"><span class="qi">📄</span> Buat surat</button>
       <button class="quick-btn menu-admin-only" onclick="openBuatPengumuman()"><span class="qi">📢</span> Pengumuman</button>
+      <button class="quick-btn menu-admin-only" onclick="openCatatPengeluaran()"><span class="qi">💸</span> Catat pengeluaran</button>
     </div>
     <div class="btn-row" style="margin-bottom:10px;">
       <button class="btn btn-outline" id="btn-laporan-keuangan" onclick="openLaporanKeuangan()" style="display:none;">🧾 Unduh Laporan Keuangan</button>
@@ -1352,16 +1353,49 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div class="hero-card" style="margin-bottom:14px;">
       <div class="hero-label">Saldo Kas RT</div>
       <div class="hero-amount mono" id="kasrt-total">Rp0</div>
-      <div class="hero-note">Semua sedekah sampah &amp; pindahan tabungan warga</div>
+      <div class="hero-note">Sedekah sampah &amp; pindahan tabungan dikurangi pengeluaran</div>
+      <div class="hero-stats">
+        <div class="hero-stat"><b id="kasrt-masuk">Rp0</b><span>Total masuk</span></div>
+        <div class="hero-stat"><b id="kasrt-keluar">Rp0</b><span>Total keluar</span></div>
+      </div>
     </div>
     <div class="segmented" style="margin-bottom:12px;">
       <button class="active" id="kasrt-f-semua" onclick="setKasRTFilter('semua')">Semua</button>
       <button id="kasrt-f-sedekah" onclick="setKasRTFilter('sedekah')">🤲 Sedekah</button>
       <button id="kasrt-f-pindah" onclick="setKasRTFilter('pindah')">↔️ Pindahan</button>
+      <button id="kasrt-f-keluar" onclick="setKasRTFilter('keluar')">💸 Pengeluaran</button>
     </div>
     <div id="kasrt-list"></div>
-    <div class="btn-row" style="margin-top:14px;">
+    <div class="btn-row" style="margin-top:14px;flex-wrap:wrap;">
+      <button class="btn btn-primary menu-admin-only" onclick="openCatatPengeluaran()">💸 Catat pengeluaran</button>
       <button class="btn btn-outline" onclick="shareKasRTWA()">💬 Ringkasan ke WA</button>
+    </div>
+  </div>
+</div>
+
+<!-- SHEET: catat/edit pengeluaran kas RT -->
+<div class="sheet-backdrop hidden" id="sheet-pengeluaran" onclick="closeOnBackdrop(event,'sheet-pengeluaran')">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div class="sheet-title" id="pengeluaran-title">Catat pengeluaran</div><button class="icon-btn" onclick="closeSheet('sheet-pengeluaran')">✕</button></div>
+    <label>Tanggal</label>
+    <input type="date" id="pen-tanggal">
+    <label>Kategori</label>
+    <select id="pen-kategori">
+      <option value="santunan">Santunan / Sosial</option>
+      <option value="atk">ATK &amp; Cetak</option>
+      <option value="listrik">Listrik &amp; Kebersihan</option>
+      <option value="perbaikan">Perbaikan / Pemeliharaan</option>
+      <option value="lainnya">Lain-lain</option>
+    </select>
+    <label>Nominal (Rp)</label>
+    <input type="number" id="pen-nominal" inputmode="numeric" min="0" placeholder="cth. 50000">
+    <label>Penerima</label>
+    <input id="pen-penerima" placeholder="cth. Petugas sampah / Toko ATK">
+    <label>Keterangan</label>
+    <textarea id="pen-keterangan" style="min-height:70px;" placeholder="cth. Pembelian kertas &amp; tinta untuk surat RT"></textarea>
+    <div style="margin-top:20px;">
+      <button class="btn btn-primary" onclick="simpanPengeluaran()">Simpan pengeluaran</button>
     </div>
   </div>
 </div>
@@ -1468,7 +1502,8 @@ let STATE = {
   surat: [],   // {id, tgl, nama, nik, keperluan, nomor}
   undangan: [],  // {id, tgl, tanggalAcara, penyelenggara, pasaran}
   pengumuman: [], // {id, tgl, judul, isi, pengirim}
-  notulen: []    // {id, tgl, nomor, judul, tanggal, waktu, tempat, pemimpin, notulis, peserta, isi, keputusan, ringkasan, sumber:'ketik'|'suara'}
+  notulen: [],   // {id, tgl, nomor, judul, tanggal, waktu, tempat, pemimpin, notulis, peserta, isi, keputusan, ringkasan, sumber:'ketik'|'suara'}
+  pengeluaran: [] // {id, tgl:'YYYY-MM-DD', kategori, nominal, penerima, keterangan, dibuat}
 };
 let currentView = 'dashboard';
 let currentBulan = monthKey(new Date());
@@ -1547,7 +1582,45 @@ function getKasRTLedger(){
   rows.sort((a,b)=> (b.tgl||0)-(a.tgl||0));
   return rows;
 }
-function kasRTTotal(){ return getKasRTLedger().reduce((s,x)=> s + (x.jumlah||0), 0); }
+/* ---- PENGELUARAN KAS RT ----
+   Kas RT = (sedekah sampah + pindahan tabungan) DIKURANGI pengeluaran yang
+   dicatat pengurus (santunan, ATK, listrik & kebersihan, perbaikan, lain-lain). */
+const KATEGORI_PENGELUARAN = [
+  { id:'santunan', label:'Santunan / Sosial' },
+  { id:'atk', label:'ATK & Cetak' },
+  { id:'listrik', label:'Listrik & Kebersihan' },
+  { id:'perbaikan', label:'Perbaikan / Pemeliharaan' },
+  { id:'lainnya', label:'Lain-lain' }
+];
+function kategoriPengeluaranLabel(id){
+  const k = KATEGORI_PENGELUARAN.find(x=>x.id===id);
+  return k ? k.label : 'Lain-lain';
+}
+function tanggalPengeluaranObj(tgl){
+  if(!tgl) return new Date(0);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(String(tgl))) return new Date(String(tgl) + 'T00:00:00');
+  return new Date(tgl);
+}
+function totalPengeluaran(){
+  return (STATE.pengeluaran||[]).reduce((s,r)=> s + (Number(r.nominal)||0), 0);
+}
+function pengeluaranBulanIni(mk){
+  mk = mk || monthKey(new Date());
+  return (STATE.pengeluaran||[])
+    .filter(r=> monthKey(tanggalPengeluaranObj(r.tgl)) === mk)
+    .reduce((s,r)=> s + (Number(r.nominal)||0), 0);
+}
+// Buku Kas RT gabungan: pemasukan (sedekah/pindah) + pengeluaran, urut terbaru.
+function getBukuKasLedger(){
+  const masuk = getKasRTLedger().map(r=> Object.assign({ arah:'masuk' }, r));
+  const keluar = (STATE.pengeluaran||[]).map(r=>({
+    id: r.id, tgl: r.tgl, arah:'keluar', tujuan:'keluar',
+    jumlah: Number(r.nominal)||0, kategori: r.kategori||'lainnya',
+    penerima: r.penerima||'', keterangan: r.keterangan||''
+  }));
+  return masuk.concat(keluar).sort((a,b)=> tanggalPengeluaranObj(b.tgl) - tanggalPengeluaranObj(a.tgl));
+}
+function kasRTTotal(){ return getKasRTLedger().reduce((s,x)=> s + (x.jumlah||0), 0) - totalPengeluaran(); }
 function sedekahTotal(){ return getKasRTLedger().filter(r=>r.tujuan==='sedekah').reduce((s,x)=> s + (x.jumlah||0), 0); }
 function sedekahBulanIni(mk){
   mk = mk || monthKey(new Date());
@@ -1641,6 +1714,7 @@ async function loadState(){
       if(!STATE.undangan) STATE.undangan = [];
       if(!STATE.pengumuman) STATE.pengumuman = [];
       if(!Array.isArray(STATE.notulen)) STATE.notulen = [];
+      if(!Array.isArray(STATE.pengeluaran)) STATE.pengeluaran = [];
       if(!STATE.profil.namaSingkat) STATE.profil.namaSingkat = 'RT 01';
     }
   }catch(e){ console.error('load failed', e); }
@@ -1735,8 +1809,8 @@ function renderStatusSync(){
 const TOMBSTONE_KEY = 'rt-app-tombstones';
 const TOMBSTONE_MAX_AGE_MS = 60*24*60*60*1000; // 60 hari
 function loadTombstones(){
-  try{ return JSON.parse(localStorage.getItem(TOMBSTONE_KEY)) || { warga:{}, surat:{}, undangan:{}, pengumuman:{}, notulen:{} }; }
-  catch(e){ return { warga:{}, surat:{}, undangan:{}, pengumuman:{}, notulen:{} }; }
+  try{ return JSON.parse(localStorage.getItem(TOMBSTONE_KEY)) || { warga:{}, surat:{}, undangan:{}, pengumuman:{}, notulen:{}, pengeluaran:{} }; }
+  catch(e){ return { warga:{}, surat:{}, undangan:{}, pengumuman:{}, notulen:{}, pengeluaran:{} }; }
 }
 function saveTombstones(t){ localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(t)); }
 function markDeleted(entity, id){
@@ -1994,6 +2068,16 @@ async function pullFromServer(silent, paksa){
         console.log('Pull notulen kosong dari server, data lokal dipertahankan.');
       } else {
         STATE.notulen = incomingNotulen;
+      }
+    }
+    // PENGELUARAN KAS RT: sama seperti notulen — kalau server belum mengenalnya,
+    // data pengeluaran yang tersimpan di HP ini dibiarkan apa adanya.
+    if(Array.isArray(data.pengeluaran)){
+      const incomingPengeluaran = filterTombstoned('pengeluaran', data.pengeluaran);
+      if(incomingPengeluaran.length===0 && (STATE.pengeluaran||[]).length>0){
+        console.log('Pull pengeluaran kosong dari server, data lokal dipertahankan.');
+      } else {
+        STATE.pengeluaran = incomingPengeluaran;
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE));
@@ -4128,9 +4212,13 @@ function renderDashboard(){
   setText('d-kas-rt', rupiah(kasRTTotal()));
   setText('d-sedekah', rupiah(sedekahBulanIni(mk)));
   const sdTotal = sedekahTotal();
-  setText('d-kas-note', sdTotal>0
-    ? ('Termasuk '+rupiah(sdTotal)+' dari sedekah sampah warga')
-    : 'Dari sedekah sampah & tabungan bank sampah warga');
+  const keluarTotal = totalPengeluaran();
+  const masukTotal = getKasRTLedger().reduce((s,x)=> s + (x.jumlah||0), 0);
+  setText('d-kas-note', keluarTotal > 0
+    ? ('Masuk '+rupiah(masukTotal)+' · Keluar '+rupiah(keluarTotal))
+    : (sdTotal>0
+        ? ('Termasuk '+rupiah(sdTotal)+' dari sedekah sampah warga')
+        : 'Dari sedekah sampah & tabungan bank sampah warga'));
   document.getElementById('tb-sub').textContent = STATE.profil.nama + (STATE.profil.ketua ? (' · '+STATE.profil.ketua) : '');
   const btnLap = document.getElementById('btn-laporan-keuangan');
   if(btnLap) btnLap.style.display = (CURRENT_ROLE==='admin') ? 'inline-flex' : 'none';
@@ -6400,19 +6488,31 @@ function renderSampahView(){
   setText('sp-total-saldo', rupiah(totalSaldoBankSampah()));
   setText('sp-sedekah-bulan', rupiah(sedekahBulanIni()));
 
-  const rows = getKasRTLedger().slice(0, 12);
+  const rows = getBukuKasLedger().slice(0, 12);
   const el = document.getElementById('sp-kasriwayat');
   if(el){
     el.innerHTML = rows.length===0
-      ? `<div class="empty" style="padding:26px 18px;font-size:13px;">Belum ada uang masuk ke Kas RT.<br><span style="font-size:12px;">Ketuk <b>Sedekah sampah</b> untuk mencatat hasil sampah warga yang disedekahkan ke kas RT.</span></div>`
-      : rows.map(r=>`
-        <div class="tile-row" onclick="openBankSampah('${r.wargaId}')">
-          <div class="t-main">
-            <div class="t-title">${r.tujuan==='sedekah' ? '🤲 Sedekah sampah' : '↔️ Pindahan tabungan'} — ${escapeHTML(r.kepala||'-')}</div>
-            <div class="t-sub">${r.jenisSampah ? (escapeHTML(r.jenisSampah)+' · ') : ''}${new Date(r.tgl).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</div>
-          </div>
-          <div class="t-amt ${r.tujuan==='sedekah'?'amt-violet':'amt-in'}">+${rupiah(r.jumlah)}</div>
-        </div>`).join('');
+      ? `<div class="empty" style="padding:26px 18px;font-size:13px;">Belum ada catatan Kas RT.<br><span style="font-size:12px;">Ketuk <b>Sedekah sampah</b> untuk mencatat uang masuk, atau <b>Catat pengeluaran</b> untuk uang keluar.</span></div>`
+      : rows.map(r=>{
+          if(r.arah === 'keluar'){
+            return `
+            <div class="tile-row" style="cursor:default;">
+              <div class="t-main">
+                <div class="t-title">💸 ${escapeHTML(kategoriPengeluaranLabel(r.kategori))}${r.penerima ? (' — ' + escapeHTML(r.penerima)) : ''}</div>
+                <div class="t-sub">${tanggalPengeluaranObj(r.tgl).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}${r.keterangan ? (' · ' + escapeHTML(r.keterangan)) : ''}</div>
+              </div>
+              <div class="t-amt amt-out">−${rupiah(r.jumlah)}</div>
+            </div>`;
+          }
+          return `
+          <div class="tile-row" onclick="openBankSampah('${r.wargaId}')">
+            <div class="t-main">
+              <div class="t-title">${r.tujuan==='sedekah' ? '🤲 Sedekah sampah' : '↔️ Pindahan tabungan'} — ${escapeHTML(r.kepala||'-')}</div>
+              <div class="t-sub">${r.jenisSampah ? (escapeHTML(r.jenisSampah)+' · ') : ''}${new Date(r.tgl).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}</div>
+            </div>
+            <div class="t-amt ${r.tujuan==='sedekah'?'amt-violet':'amt-in'}">+${rupiah(r.jumlah)}</div>
+          </div>`;
+        }).join('');
   }
 
   const elW = document.getElementById('sp-warga-list');
@@ -6501,7 +6601,7 @@ function openKasRT(){
 }
 function setKasRTFilter(f){
   kasRTFilter = f;
-  ['semua','sedekah','pindah'].forEach(k=>{
+  ['semua','sedekah','pindah','keluar'].forEach(k=>{
     const b = document.getElementById('kasrt-f-'+k);
     if(b) b.classList.toggle('active', k===f);
   });
@@ -6509,35 +6609,128 @@ function setKasRTFilter(f){
 }
 function renderKasRTList(){
   const el = document.getElementById('kasrt-list');
+  const totalMasuk = getKasRTLedger().reduce((s,x)=> s + (x.jumlah||0), 0);
+  const totalKeluar = totalPengeluaran();
   setText('kasrt-total', rupiah(kasRTTotal()));
+  setText('kasrt-masuk', rupiah(totalMasuk));
+  setText('kasrt-keluar', rupiah(totalKeluar));
   if(!el) return;
-  let rows = getKasRTLedger();
-  if(kasRTFilter==='sedekah') rows = rows.filter(r=>r.tujuan==='sedekah');
-  if(kasRTFilter==='pindah') rows = rows.filter(r=>r.tujuan!=='sedekah');
+  let rows = getBukuKasLedger();
+  if(kasRTFilter==='sedekah') rows = rows.filter(r=> r.arah==='masuk' && r.tujuan==='sedekah');
+  else if(kasRTFilter==='pindah') rows = rows.filter(r=> r.arah==='masuk' && r.tujuan!=='sedekah');
+  else if(kasRTFilter==='keluar') rows = rows.filter(r=> r.arah==='keluar');
   if(rows.length===0){
-    el.innerHTML = '<div class="empty" style="padding:24px 16px;font-size:13px;">Belum ada catatan pada bagian ini.</div>';
+    el.innerHTML = '<div class="empty" style="padding:24px 16px;font-size:13px;">'
+      + (kasRTFilter==='keluar' ? 'Belum ada pengeluaran tercatat.' : 'Belum ada catatan pada bagian ini.')
+      + '</div>';
     return;
   }
-  el.innerHTML = rows.map(r=>`
+  const admin = CURRENT_ROLE === 'admin';
+  el.innerHTML = rows.map(r=>{
+    if(r.arah === 'keluar'){
+      return `
+      <div class="tile-row" style="cursor:default;align-items:flex-start;">
+        <div class="t-main">
+          <div class="t-title">💸 ${escapeHTML(kategoriPengeluaranLabel(r.kategori))}${r.penerima ? (' — ' + escapeHTML(r.penerima)) : ''}</div>
+          <div class="t-sub">${tanggalPengeluaranObj(r.tgl).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}${r.keterangan ? (' · ' + escapeHTML(r.keterangan)) : ''}</div>
+          ${admin ? `<div class="swipe-actions">
+            <button class="btn btn-outline btn-sm" onclick="openCatatPengeluaran('${r.id}')">✏️ Edit</button>
+            <button class="btn btn-outline btn-sm" style="color:var(--warn);" onclick="hapusPengeluaran('${r.id}')">🗑️ Hapus</button>
+          </div>` : ''}
+        </div>
+        <div class="t-amt amt-out">−${rupiah(r.jumlah)}</div>
+      </div>`;
+    }
+    return `
     <div class="tile-row">
       <div class="t-main">
         <div class="t-title">${r.tujuan==='sedekah' ? '🤲 Sedekah sampah' : '↔️ Pindahan tabungan'} — ${escapeHTML(r.kepala||'-')}</div>
         <div class="t-sub">${new Date(r.tgl).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})}${r.jenisSampah ? (' · '+escapeHTML(r.jenisSampah)) : ''}${r.keterangan ? (' · '+escapeHTML(r.keterangan)) : ''}</div>
       </div>
       <div class="t-amt ${r.tujuan==='sedekah'?'amt-violet':'amt-in'}">+${rupiah(r.jumlah)}</div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 function shareKasRTWA(){
-  const rows = getKasRTLedger();
-  const total = kasRTTotal();
+  const masuk = getKasRTLedger().reduce((s,x)=> s + (x.jumlah||0), 0);
+  const keluar = totalPengeluaran();
   const sd = sedekahTotal();
+  const rincian = getBukuKasLedger().slice(0, 15).map(r=>{
+    const tglTxt = tanggalPengeluaranObj(r.tgl).toLocaleDateString('id-ID');
+    if(r.arah === 'keluar'){
+      return `• ${tglTxt} — ${kategoriPengeluaranLabel(r.kategori)}${r.penerima ? (' ('+r.penerima+')') : ''}: −${rupiah(r.jumlah)}`;
+    }
+    return `• ${tglTxt} — ${r.kepala}: ${rupiah(r.jumlah)} (${r.tujuan==='sedekah'?'sedekah sampah':'pindahan tabungan'})`;
+  }).join('\n');
   const teks = `*KAS RT ${(STATE.profil.namaSingkat||'RT').toUpperCase()}*\n\n`
-    + `Total kas: ${rupiah(total)}\n`
+    + `Saldo kas: ${rupiah(kasRTTotal())}\n`
+    + `Total masuk: ${rupiah(masuk)}\n`
+    + `Total keluar: ${rupiah(keluar)}\n`
     + `Dari sedekah sampah: ${rupiah(sd)}\n`
-    + `Dari pindahan tabungan: ${rupiah(total-sd)}\n\n`
+    + `Dari pindahan tabungan: ${rupiah(masuk-sd)}\n\n`
     + `Rincian terbaru:\n`
-    + (rows.slice(0,15).map(r=>`• ${new Date(r.tgl).toLocaleDateString('id-ID')} — ${r.kepala}: ${rupiah(r.jumlah)} (${r.tujuan==='sedekah'?'sedekah sampah':'pindahan tabungan'})`).join('\n') || '-');
+    + (rincian || '-');
   openWA(`https://wa.me/?text=${encodeURIComponent(teks)}`);
+}
+
+/* ---- Form pencatatan pengeluaran Kas RT (pengurus) ---- */
+let editingPengeluaranId = null;
+function openCatatPengeluaran(id){
+  if(CURRENT_ROLE !== 'admin'){ toast('Hanya pengurus yang bisa mencatat pengeluaran'); return; }
+  const rec = id ? (STATE.pengeluaran||[]).find(x=>x.id===id) : null;
+  editingPengeluaranId = rec ? rec.id : null;
+  const judul = document.getElementById('pengeluaran-title');
+  if(judul) judul.textContent = rec ? 'Edit pengeluaran' : 'Catat pengeluaran';
+  const kini = new Date();
+  const ymd = kini.getFullYear() + '-' + String(kini.getMonth()+1).padStart(2,'0') + '-' + String(kini.getDate()).padStart(2,'0');
+  document.getElementById('pen-tanggal').value = rec ? (rec.tgl || ymd) : ymd;
+  document.getElementById('pen-kategori').value = rec ? (rec.kategori || 'lainnya') : 'santunan';
+  document.getElementById('pen-nominal').value = rec ? (rec.nominal || '') : '';
+  document.getElementById('pen-penerima').value = rec ? (rec.penerima || '') : '';
+  document.getElementById('pen-keterangan').value = rec ? (rec.keterangan || '') : '';
+  openSheet('sheet-pengeluaran');
+}
+function simpanPengeluaran(){
+  if(CURRENT_ROLE !== 'admin'){ toast('Hanya pengurus yang bisa mencatat pengeluaran'); return; }
+  const tanggal = document.getElementById('pen-tanggal').value;
+  const kategori = document.getElementById('pen-kategori').value || 'lainnya';
+  const nominal = Number(document.getElementById('pen-nominal').value);
+  const penerima = document.getElementById('pen-penerima').value.trim();
+  const keterangan = document.getElementById('pen-keterangan').value.trim();
+  if(!tanggal){ toast('Isi tanggal pengeluaran dulu'); return; }
+  if(!nominal || nominal <= 0){ toast('Isi nominal pengeluaran (lebih dari 0)'); return; }
+  let record;
+  if(editingPengeluaranId){
+    record = (STATE.pengeluaran||[]).find(x=>x.id===editingPengeluaranId);
+    if(!record){ toast('Data pengeluaran tidak ditemukan'); editingPengeluaranId = null; return; }
+    Object.assign(record, { tgl: tanggal, kategori, nominal, penerima, keterangan });
+  } else {
+    record = { id: uid(), tgl: tanggal, kategori, nominal, penerima, keterangan, dibuat: new Date().toISOString() };
+    if(!Array.isArray(STATE.pengeluaran)) STATE.pengeluaran = [];
+    STATE.pengeluaran.unshift(record);
+  }
+  editingPengeluaranId = null;
+  saveState();
+  queuePush('pengeluaran','upsert', record);
+  closeSheet('sheet-pengeluaran');
+  toast('Pengeluaran dicatat — saldo Kas RT berkurang '+rupiah(nominal));
+  renderKasRTList();
+  renderDashboard();
+  renderSampahView();
+}
+function hapusPengeluaran(id){
+  if(CURRENT_ROLE !== 'admin'){ toast('Hanya pengurus yang bisa menghapus pengeluaran'); return; }
+  const rec = (STATE.pengeluaran||[]).find(x=>x.id===id);
+  if(!rec) return;
+  if(!confirm('Hapus catatan pengeluaran '+rupiah(rec.nominal)+' ini?')) return;
+  STATE.pengeluaran = (STATE.pengeluaran||[]).filter(x=>x.id!==id);
+  saveState();
+  markDeleted('pengeluaran', id);
+  queuePush('pengeluaran','delete', {id});
+  toast('Pengeluaran dihapus');
+  renderKasRTList();
+  renderDashboard();
+  renderSampahView();
 }
 
 /* ============ NOTULEN RAPAT ============

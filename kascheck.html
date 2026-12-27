@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji pengeluaran Kas RT</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #scratch{position:absolute;left:-9999px;top:0;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="scratch">
+  <div id="kasrt-total"></div>
+  <div id="kasrt-masuk"></div>
+  <div id="kasrt-keluar"></div>
+  <div id="kasrt-list"></div>
+  <button id="kasrt-f-semua"></button>
+  <button id="kasrt-f-sedekah"></button>
+  <button id="kasrt-f-pindah"></button>
+  <button id="kasrt-f-keluar"></button>
+  <div id="pengeluaran-title"></div>
+  <input id="pen-tanggal">
+  <select id="pen-kategori">
+    <option value="santunan">Santunan / Sosial</option>
+    <option value="atk">ATK &amp; Cetak</option>
+    <option value="listrik">Listrik &amp; Kebersihan</option>
+    <option value="perbaikan">Perbaikan / Pemeliharaan</option>
+    <option value="lainnya">Lain-lain</option>
+  </select>
+  <input id="pen-nominal">
+  <input id="pen-penerima">
+  <textarea id="pen-keterangan"></textarea>
+</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+
+(async function(){
+  let code = '', html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Bagian halaman & kode', 'hdr');
+  check('tombol Catat pengeluaran di Buku Kas RT', html.indexOf('onclick="openCatatPengeluaran()"') >= 0);
+  check('tombol Catat pengeluaran di Beranda (khusus pengurus)', /quick-btn menu-admin-only" onclick="openCatatPengeluaran\(\)"/.test(html));
+  check('filter Pengeluaran di Buku Kas RT', html.indexOf("id=\"kasrt-f-keluar\"") >= 0);
+  check('ringkasan kas: total masuk & total keluar', html.indexOf('id="kasrt-masuk"') >= 0 && html.indexOf('id="kasrt-keluar"') >= 0);
+  check('formulir pengeluaran lengkap (tanggal, kategori, nominal, penerima, keterangan)',
+        html.indexOf('id="pen-tanggal"') >= 0 && html.indexOf('id="pen-kategori"') >= 0 &&
+        html.indexOf('id="pen-nominal"') >= 0 && html.indexOf('id="pen-penerima"') >= 0 &&
+        html.indexOf('id="pen-keterangan"') >= 0);
+  check('5 kategori pengeluaran tersedia',
+        ['santunan','atk','listrik','perbaikan','lainnya'].every(k=> html.indexOf('value="'+k+'"') >= 0));
+  check('pengeluaran ikut sinkron (data.pengeluaran di pull & antrean push)',
+        code.indexOf('data.pengeluaran') >= 0 && code.indexOf("queuePush('pengeluaran'") >= 0);
+  check('ringkasan Beranda menyebut total masuk & keluar', /Masuk '\+rupiah\(masukTotal\)\+' · Keluar/.test(code));
+
+  function potong(mulai, akhir){
+    const a = code.indexOf(mulai);
+    if(a < 0) return '';
+    const b = code.indexOf(akhir, a);
+    return b < 0 ? '' : code.slice(a, b);
+  }
+  const blokKas = potong('/* ---- PENGELUARAN KAS RT ----', 'function sedekahTotal(){');
+  const blokBuku = potong('/* --- Buku Kas RT lengkap --- */', '/* ============ NOTULEN RAPAT');
+  check('bagian pengeluaran ditemukan (' + blokKas.length + ')', blokKas.length > 0);
+  check('bagian Buku Kas RT ditemukan (' + blokBuku.length + ')', blokBuku.length > 0);
+
+  const STATE = { profil:{ namaSingkat:'RT 01' }, warga:[], pengeluaran:[] };
+  let CURRENT_ROLE = 'admin';
+  function rupiah(n){ return 'Rp' + Math.round(Number(n)||0).toLocaleString('id-ID'); }
+  function escapeHTML(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function setText(id, val){ const el = document.getElementById(id); if(el) el.textContent = val; }
+  function monthKey(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+  function uid(){ return 'id-' + Math.random().toString(36).slice(2,8); }
+  let toastTerakhir = ''; function toast(m){ toastTerakhir = m; }
+  function confirm(){ return true; }
+  let simpanCount = 0; function saveState(){ simpanCount++; }
+  let antrean = []; function queuePush(e, o, r){ antrean.push({ e, o, r }); }
+  let dihapus = []; function markDeleted(e, id){ dihapus.push({ e, id }); }
+  function openSheet(){} function closeSheet(){}
+  let waUrl = ''; function openWA(u){ waUrl = u; }
+  let dashboardRender = 0, sampahRender = 0;
+  function renderDashboard(){ dashboardRender++; }
+  function renderSampahView(){ sampahRender++; }
+  const barisPemasukan = [
+    { tgl:'2026-01-05T10:00:00.000Z', wargaId:'w1', kepala:'SUNARDI', jumlah:100000, tujuan:'sedekah', keterangan:'' },
+    { tgl:'2026-01-08T10:00:00.000Z', wargaId:'w2', kepala:'DEWI', jumlah:50000, tujuan:'umum', keterangan:'' }
+  ];
+  function getKasRTLedger(){ return barisPemasukan.slice(); }
+
+  try{
+    eval(blokKas);
+    check('eval aturan pengeluaran OK', true);
+  }catch(e){
+    check('eval aturan pengeluaran OK (' + e.message + ')', false);
+    return;
+  }
+  try{
+    eval(blokBuku);
+    check('eval Buku Kas RT & formulir OK', true);
+  }catch(e){
+    check('eval Buku Kas RT & formulir OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Saldo Kas RT sebelum pengeluaran', 'hdr');
+  check('kas = pemasukan (Rp150.000)', kasRTTotal() === 150000);
+  check('Buku Kas RT gabungan = 2 baris pemasukan', getBukuKasLedger().length === 2 && getBukuKasLedger().every(r=>r.arah==='masuk'));
+
+  log('', null);
+  log('== Catat pengeluaran', 'hdr');
+  openCatatPengeluaran();
+  check('formulir terbuka dengan judul & tanggal hari ini',
+        document.getElementById('pengeluaran-title').textContent === 'Catat pengeluaran' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(document.getElementById('pen-tanggal').value));
+  check('kategori bawaan Santunan / Sosial', document.getElementById('pen-kategori').value === 'santunan');
+
+  document.getElementById('pen-nominal').value = '0';
+  simpanPengeluaran();
+  check('nominal 0 ditolak', STATE.pengeluaran.length === 0 && toastTerakhir.indexOf('nominal') >= 0);
+
+  document.getElementById('pen-tanggal').value = '2026-01-20';
+  document.getElementById('pen-kategori').value = 'santunan';
+  document.getElementById('pen-nominal').value = '30000';
+  document.getElementById('pen-penerima').value = 'Bu Sri';
+  document.getElementById('pen-keterangan').value = 'Santunan duka';
+  simpanPengeluaran();
+  check('pengeluaran tersimpan (1 catatan)', STATE.pengeluaran.length === 1 && STATE.pengeluaran[0].nominal === 30000);
+  check('tersimpan ke perangkat & dikirim ke sinkron', simpanCount >= 1 && antrean.some(a=> a.e === 'pengeluaran' && a.o === 'upsert' && a.r.id === STATE.pengeluaran[0].id));
+  check('saldo Kas RT berkurang jadi Rp120.000', kasRTTotal() === 120000);
+  check('ringkasan menampilkan total masuk Rp150.000, keluar Rp30.000, saldo Rp120.000',
+        document.getElementById('kasrt-masuk').textContent === 'Rp150.000' &&
+        document.getElementById('kasrt-keluar').textContent === 'Rp30.000' &&
+        document.getElementById('kasrt-total').textContent === 'Rp120.000');
+  const listSemua = document.getElementById('kasrt-list').innerHTML;
+  check('daftar Buku Kas memuat pengeluaran (−Rp30.000)', listSemua.indexOf('Santunan / Sosial') >= 0 && listSemua.indexOf('−Rp30.000') >= 0);
+  check('pengeluaran masuk urutan terbaru di atas (20 Jan)', listSemua.indexOf('Santunan / Sosial') < listSemua.indexOf('Sedekah sampah'));
+  check('tombol Edit & Hapus ada untuk pengurus', listSemua.indexOf('openCatatPengeluaran(') >= 0 && listSemua.indexOf('hapusPengeluaran(') >= 0);
+
+  log('', null);
+  log('== Filter Buku Kas RT', 'hdr');
+  setKasRTFilter('keluar');
+  let l = document.getElementById('kasrt-list').innerHTML;
+  check('filter Pengeluaran: hanya pengeluaran', l.indexOf('Santunan / Sosial') >= 0 && l.indexOf('Sedekah sampah') < 0);
+  setKasRTFilter('sedekah');
+  l = document.getElementById('kasrt-list').innerHTML;
+  check('filter Sedekah: hanya sedekah sampah', l.indexOf('Sedekah sampah') >= 0 && l.indexOf('Santunan / Sosial') < 0);
+  setKasRTFilter('semua');
+  l = document.getElementById('kasrt-list').innerHTML;
+  check('filter Semua: 3 baris (2 masuk + 1 keluar)',
+        (l.match(/tile-row/g)||[]).length === 3);
+  setKasRTFilter('keluar');
+
+  log('', null);
+  log('== Koreksi & hapus pengeluaran', 'hdr');
+  openCatatPengeluaran(STATE.pengeluaran[0].id);
+  check('edit: formulir terisi data pengeluaran',
+        document.getElementById('pengeluaran-title').textContent === 'Edit pengeluaran' &&
+        document.getElementById('pen-nominal').value === '30000' &&
+        document.getElementById('pen-penerima').value === 'Bu Sri');
+  document.getElementById('pen-nominal').value = '45000';
+  document.getElementById('pen-keterangan').value = 'Santunan duka (koreksi)';
+  simpanPengeluaran();
+  check('koreksi tidak menambah baris', STATE.pengeluaran.length === 1 && STATE.pengeluaran[0].nominal === 45000);
+  check('saldo Kas RT setelah koreksi Rp105.000', kasRTTotal() === 105000);
+  check('koreksi ikut dikirim ke sinkron', antrean.filter(a=>a.e==='pengeluaran' && a.o==='upsert').length >= 2);
+
+  hapusPengeluaran(STATE.pengeluaran[0].id);
+  check('pengeluaran terhapus', STATE.pengeluaran.length === 0);
+  check('penghapusan ditandai untuk sinkron', antrean.some(a=> a.e==='pengeluaran' && a.o === 'delete') && dihapus.some(d=> d.e === 'pengeluaran'));
+  check('saldo Kas RT kembali Rp150.000', kasRTTotal() === 150000);
+  check('daftar kosong menampilkan pesan "Belum ada pengeluaran tercatat."',
+        document.getElementById('kasrt-list').innerHTML.indexOf('Belum ada pengeluaran tercatat') >= 0);
+
+  log('', null);
+  log('== Hanya pengurus yang bisa mencatat', 'hdr');
+  CURRENT_ROLE = 'warga';
+  openCatatPengeluaran();
+  document.getElementById('pen-tanggal').value = '2026-01-21';
+  document.getElementById('pen-nominal').value = '10000';
+  simpanPengeluaran();
+  check('warga tidak bisa menambah pengeluaran', STATE.pengeluaran.length === 0 && toastTerakhir.indexOf('pengurus') >= 0);
+  CURRENT_ROLE = 'admin';
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>

@@ -45,7 +45,9 @@ reminder WhatsApp (satu-satu atau pilih beberapa warga).
 3. **Pindahan** — saldo tabungan dipindahkan ke Kas RT, bisa sekaligus
    melunasi iuran bulan berjalan.
 
-Ada **Buku Kas RT** (filter sedekah / pindahan) dan tombol bagikan ringkasan
+Ada **Buku Kas RT** (filter sedekah / pindahan / pengeluaran), pencatatan
+**pengeluaran Kas RT** (santunan/sosial, ATK, listrik & kebersihan, perbaikan,
+lain-lain) yang mengurangi saldo, dan tombol bagikan ringkasan
 kas ke WhatsApp.
 
 **Notulen** — buat notulen rapat dengan dua cara:
