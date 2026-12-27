@@ -2,6 +2,15 @@ plugins {
   id 'com.android.application'
 }
 
+// Nomor versi naik otomatis setiap build (dari nomor urut GitHub Actions).
+// Dipakai aplikasi Android untuk tahu ada versi baru → pembaruan otomatis.
+def kodeVersi = 1
+try {
+  kodeVersi = (System.getenv('VERSION_CODE') ?: '1').toInteger()
+} catch (Exception e) {
+  kodeVersi = 1
+}
+
 android {
   namespace 'id.rt01.kepek'
   compileSdk 34
@@ -10,16 +19,27 @@ android {
     applicationId 'id.rt01.kepek'
     minSdk 24
     targetSdk 34
-    versionCode 1
-    versionName '1.0'
+    versionCode kodeVersi
+    versionName '1.0.' + kodeVersi
+  }
+
+  signingConfigs {
+    // Kunci tanda tangan TETAP (android/aplikasi-rt.jks, dibuat sekali oleh
+    // workflow lalu disimpan di repo). Karena selalu sama, APK baru bisa
+    // dipasang sebagai PEMBARUAN di atas aplikasi yang sudah terpasang —
+    // data warga tidak hilang dan tidak perlu instal ulang.
+    rilis {
+      storeFile file('../aplikasi-rt.jks')
+      storePassword 'aplikasirt123'
+      keyAlias 'aplikasirt'
+      keyPassword 'aplikasirt123'
+    }
   }
 
   buildTypes {
     release {
       minifyEnabled false
-      // Ditandatangani dengan kunci debug supaya APK rilis bisa langsung
-      // dipasang di HP warga tanpa perlu keystore khusus.
-      signingConfig signingConfigs.debug
+      signingConfig signingConfigs.rilis
     }
   }
 

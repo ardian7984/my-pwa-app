@@ -6,14 +6,19 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.view.ViewGroup;
@@ -29,14 +34,21 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Pembungkus APK: menampilkan aplikasi web (index.html) di dalam WebView,
@@ -53,9 +65,19 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_IZIN = 1002;
 
+    // Pembaruan otomatis: cek rilis terbaru di GitHub; bila ada versi lebih
+    // baru (versionCode di catatan rilis), unduh APK lalu pasang sebagai
+    // pembaruan (tanda tangan APK tetap sama, data warga tidak hilang).
+    private static final String URL_RILIS_API =
+            "https://api.github.com/repos/ardian7984/my-pwa-app/releases/latest";
+    private static final String URL_UNDUH_APK =
+            "https://github.com/ardian7984/my-pwa-app/releases/latest/download/aplikasi-rt.apk";
+    private static final String AKSI_HASIL_PASANG = "id.rt01.kepek.HASIL_PASANG";
+
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private Sink sink;
+    private File apkTertunda = null;
 
     private static class Sink {
         OutputStream out;
@@ -87,6 +109,168 @@ public class MainActivity extends Activity {
         web.loadUrl(URL_MULAI);
 
         mintaIzinAwal();
+        daftarkanPenerimaPasang();
+        cekPembaruan();
+    }
+
+    /* ================= PEMBARUAN OTOMATIS =================
+       Aplikasi web (PWA) sudah memperbarui dirinya lewat service worker.
+       Untuk APK: tiap kali dibuka, aplikasi mengecek rilis terbaru di GitHub
+       (catatan rilis memuat "versionCode: N"). Bila lebih baru dari versi
+       terpasang, APK diunduh lalu dipasang lewat PackageInstaller — muncul
+       konfirmasi "Perbarui aplikasi?" dari sistem, data tetap utuh. */
+    private long versiSekarang() {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+            }
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void cekPembaruan() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(URL_RILIS_API).openConnection();
+                    c.setConnectTimeout(12000);
+                    c.setReadTimeout(15000);
+                    c.setRequestProperty("Accept", "application/vnd.github+json");
+                    if (c.getResponseCode() != 200) return;
+                    BufferedReader br = new BufferedReader(
+                            new InputStreamReader(c.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String baris;
+                    while ((baris = br.readLine()) != null) sb.append(baris).append('\n');
+                    br.close();
+                    Matcher m = Pattern.compile("versionCode:\\s*(\\d+)").matcher(sb.toString());
+                    if (!m.find()) return;
+                    long versiServer = Long.parseLong(m.group(1));
+                    if (versiServer <= versiSekarang()) return;
+                    unduhPembaruan();
+                } catch (Exception e) {
+                    Log.w("AplikasiRT", "cek pembaruan gagal", e);
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void unduhPembaruan() {
+        HttpURLConnection c = null;
+        try {
+            File tujuan = new File(getCacheDir(), "pembaruan-aplikasi-rt.apk");
+            c = (HttpURLConnection) new URL(URL_UNDUH_APK).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(60000);
+            if (c.getResponseCode() != 200) return;
+            InputStream masuk = c.getInputStream();
+            FileOutputStream keluar = new FileOutputStream(tujuan);
+            try {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = masuk.read(buf)) > 0) keluar.write(buf, 0, n);
+            } finally {
+                try { masuk.close(); } catch (Exception e) {}
+                try { keluar.close(); } catch (Exception e) {}
+            }
+            pasangPembaruan(tujuan);
+        } catch (Exception e) {
+            Log.w("AplikasiRT", "unduh pembaruan gagal", e);
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private void pasangPembaruan(final File apk) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            apkTertunda = apk;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    toast("Ada pembaruan aplikasi. Izinkan pemasangan dari sumber ini dulu ya.");
+                    try {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(i);
+                    } catch (Exception e) {
+                        Log.w("AplikasiRT", "buka pengaturan izin gagal", e);
+                    }
+                }
+            });
+            return;
+        }
+        PackageInstaller.Session sesi = null;
+        try {
+            PackageInstaller pemasang = getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            int idSesi = pemasang.createSession(params);
+            sesi = pemasang.openSession(idSesi);
+            OutputStream keluar = sesi.openWrite("base.apk", 0, apk.length());
+            InputStream masuk = new FileInputStream(apk);
+            try {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = masuk.read(buf)) > 0) keluar.write(buf, 0, n);
+                sesi.fsync(keluar);
+            } finally {
+                try { keluar.close(); } catch (Exception e) {}
+                try { masuk.close(); } catch (Exception e) {}
+            }
+            int flag = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) flag |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, 1,
+                    new Intent(AKSI_HASIL_PASANG).setPackage(getPackageName()), flag);
+            sesi.commit(pi.getIntentSender());
+            sesi.close();
+            sesi = null;
+        } catch (Exception e) {
+            Log.w("AplikasiRT", "pasang pembaruan gagal", e);
+            if (sesi != null) {
+                try { sesi.close(); } catch (Exception ex) {}
+            }
+        }
+    }
+
+    private void daftarkanPenerimaPasang() {
+        BroadcastReceiver penerima = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS,
+                        PackageInstaller.STATUS_FAILURE);
+                if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    Intent konfirmasi = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                    if (konfirmasi != null) {
+                        konfirmasi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        try { startActivity(konfirmasi); } catch (Exception e) {}
+                    }
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter(AKSI_HASIL_PASANG);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(penerima, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(penerima, filter);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (apkTertunda != null && apkTertunda.exists()
+                && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            File f = apkTertunda;
+            apkTertunda = null;
+            pasangPembaruan(f);
+        }
     }
 
     /* Izin saat pertama dibuka: kamera, mikrofon, berkas, notifikasi. */

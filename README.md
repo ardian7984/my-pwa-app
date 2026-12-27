@@ -34,6 +34,22 @@ setiap kali `index.html`/`sw.js`/isi `android/` berubah di branch `main`:
 - Berkas yang diunduh dari aplikasi (PDF, Word, Excel, gambar) tersimpan di
   folder **Download** HP; tautan WhatsApp dibuka di aplikasi WhatsApp.
 
+### Tanda tangan tetap & pembaruan otomatis
+
+- APK ditandatangani dengan **kunci tetap** `android/aplikasi-rt.jks` (dibuat
+  sekali oleh workflow dan disimpan di repo, kata sandi `aplikasirt123`) —
+  jadi APK baru bisa dipasang sebagai **pembaruan** di atas aplikasi lama,
+  data warga tidak hilang. Jangan hapus/ubah berkas kunci itu.
+- Nomor versi naik otomatis setiap build (versionCode = nomor run Actions).
+- **Android**: saat dibuka, aplikasi mengecek rilis terbaru di GitHub; bila ada
+  versi lebih baru, APK diunduh lalu muncul konfirmasi "Perbarui aplikasi?"
+  (pada pembaruan pertama kali mungkin diminta izin "pasang dari sumber ini").
+- **PWA**: sudah memperbarui sendiri lewat service worker (network-first +
+  reload otomatis saat ada versi baru).
+- Catatan: APK lama yang ditandatangani dengan kunci debug pernah berbeda
+  tanda tangannya, jadi perlu **hapus & pasang sekali** ke APK bertanda tangan
+  tetap ini; setelah itu pembaruan berjalan mulus.
+
 ## Fitur
 
 **Beranda** — ringkasan Kas RT, jumlah warga lunas/nunggak, sedekah sampah
