@@ -831,8 +831,8 @@
       <div id="scanline-holder"></div>
       <div class="picon">🤖📷</div>
       <h3>Foto atau PDF KK — dibaca otomatis</h3>
-      <p>Bisa foto/JPG atau PDF hasil scan/download Dukcapil. Gambar diperbesar, dipertajam, lalu dibaca dua tahap supaya NIK lebih akurat.</p>
-      <p style="margin-top:6px;font-size:11.5px;opacity:.85;">Tips: cahaya terang, KK lurus &amp; tidak tertekuk, seluruh bagian masuk ke foto.</p>
+      <p>Bisa foto/JPG atau PDF hasil scan/download Dukcapil. Gambar diperbesar, dipertajam, lalu dibaca baris demi baris supaya nama, NIK, dan tanggal lahir lebih akurat.</p>
+      <p style="margin-top:6px;font-size:11.5px;opacity:.85;">Tips: cahaya terang, KK lurus &amp; tidak tertekuk, seluruh bagian masuk ke foto. Kalau hasil kurang pas, gambar bisa diputar dan dibaca ulang dari formulir.</p>
     </div>
     <input type="file" id="kk-file" accept="image/*,application/pdf" style="display:none" onchange="handleKKUpload(event)">
     <div style="text-align:center; margin:14px 0; color:var(--ink-soft); font-size:12.5px;">atau isi manual</div>
@@ -848,6 +848,23 @@
     <img id="form-kk-preview" class="kk-preview" style="display:none;">
     <input type="file" id="kk-file-retake" accept="image/*,application/pdf" style="display:none" onchange="handleKKUpload(event)">
     <button id="btn-retake-kk" class="btn btn-outline" style="display:none;margin-bottom:14px;" onclick="document.getElementById('kk-file-retake').click()">🔄 Foto ulang KK</button>
+    <div id="kk-result-box" style="display:none;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="font-weight:700;font-size:13.5px;">🤖 Hasil baca otomatis</div>
+        <div id="kk-result-summary" style="font-size:11.5px;color:var(--ink-soft);"></div>
+      </div>
+      <div id="kk-result-warn" style="display:none;margin-top:8px;font-size:12px;color:#8A5F10;background:#FFF7E6;border:1px solid #F5C77E;border-radius:10px;padding:8px 10px;line-height:1.45;"></div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn btn-outline btn-sm" onclick="putarKK(-90)">↺ Putar kiri</button>
+        <button class="btn btn-outline btn-sm" onclick="putarKK(90)">↻ Putar kanan</button>
+        <button class="btn btn-outline btn-sm" onclick="ulangBacaKK()">🔁 Coba baca ulang</button>
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="btn btn-outline btn-sm" onclick="toggleKKRaw()">📝 Teks hasil baca</button>
+        <button class="btn btn-outline btn-sm" onclick="buangHasilKK()">✍️ Isi manual saja</button>
+      </div>
+      <pre id="kk-raw-text" class="hidden" style="margin:10px 0 0;max-height:220px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:11px;line-height:1.45;white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;color:var(--ink);"></pre>
+    </div>
     <div id="scan-warning" style="display:none;background:#FFF3E0;border:1px solid #F5C77E;border-radius:12px;padding:10px 12px;font-size:12.5px;color:#7A4A00;margin-bottom:14px;">⚠️ Hasil baca otomatis kadang meleset (terutama No. KK &amp; NIK). Mohon cek ulang tiap angka dengan teliti sebelum menyimpan.</div>
     <label>No. Kartu Keluarga</label>
     <input id="f-nokk" placeholder="3371xxxxxxxxxxxx">
@@ -1431,6 +1448,8 @@ let currentBulan = monthKey(new Date());
 let iuranFilter = 'semua';
 let editingWargaId = null;
 let pendingKKImage = null;
+let pendingKKRotation = 0;   // putaran gambar KK saat ini (0/90/180/270)
+let lastKKRaw = '';          // teks mentah hasil OCR terakhir (ditampilkan untuk dicek)
 let bankSampahWargaId = null;
 
 /* ============ AKUN & KATA SANDI ============
@@ -2046,7 +2065,7 @@ function hapusAkunWarga(id){
 
 /* ============ TAMBAH / SCAN WARGA ============ */
 function openTambahWarga(){
-  editingWargaId = null; pendingKKImage = null;
+  editingWargaId = null; pendingKKImage = null; pendingKKRotation = 0; lastKKRaw = '';
   openSheet('sheet-tambah');
 }
 function openScanKK(){ openTambahWarga(); }
@@ -2054,10 +2073,12 @@ function openScanKK(){ openTambahWarga(); }
 function openManualForm(){
   closeSheet('sheet-tambah');
   editingWargaId = null;
+  pendingKKImage = null; pendingKKRotation = 0; lastKKRaw = '';
   document.getElementById('form-title').textContent = 'Tambah data warga';
   document.getElementById('form-kk-preview').style.display='none';
   document.getElementById('btn-retake-kk').style.display='none';
   document.getElementById('scan-warning').style.display='none';
+  const box = document.getElementById('kk-result-box'); if(box) box.style.display='none';
   ['f-nokk','f-kepala','f-alamat','f-blok','f-wa','f-iuran','f-anggota'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('f-jenis-kk').value = 'tetap';
   openSheet('sheet-form');
@@ -2110,43 +2131,187 @@ function arrayToCanvas(arr, w, h){
   ctx.putImageData(id, 0, 0);
   return c;
 }
-function buildKKVariants(dataUrl){
+/* Ambil gambar jadi siap-digambar ke canvas. Di iPhone foto punya penanda
+   orientasi (EXIF): createImageBitmap({imageOrientation:'from-image'})
+   menerapkannya supaya KK tidak terbaca miring/terbalik; kalau tidak
+   didukung, jatuh ke <img> seperti sebelumnya. */
+async function muatGambarKK(dataUrl){
+  if(window.createImageBitmap){
+    try{
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const bmp = await createImageBitmap(blob, { imageOrientation:'from-image' });
+      if(bmp && bmp.width && bmp.height) return bmp;
+    }catch(e){ /* lanjut cara lama */ }
+  }
   return new Promise((resolve, reject)=>{
     const img = new Image();
-    img.onload = ()=>{
-      const tw = img.width < 2400 ? Math.min(img.width*3, 2400) : Math.min(img.width, 2800);
-      const cw = Math.round(tw), ch = Math.round(img.height * tw / img.width);
-      const canvas = document.createElement('canvas');
-      canvas.width = cw; canvas.height = ch;
-      const ctx = canvas.getContext('2d', { willReadFrequently:true });
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, cw, ch);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, cw, ch);
-      try{
-        const imgData = ctx.getImageData(0, 0, cw, ch);
-        const d = imgData.data;
-        const gray = new Float32Array(cw*ch);
-        for(let i=0, p=0; i<d.length; i+=4, p++){
-          gray[p] = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2];
-        }
-        const sharp = sharpenGray(gray, cw, ch);
-        const flat = flattenBackground(sharp, cw, ch);
-        // Hapus garis tabel KK (garis panjang lurus) — kalau dibiarkan, garis ini
-        // terbaca sebagai huruf/“|” dan merusak pemisahan baris & kolom.
-        const grayArr = new Uint8Array(flat);
-        eraseTableLines(grayArr, cw, ch, 150);
-        const binArr = new Uint8Array(cw*ch);
-        for(let i=0; i<binArr.length; i++) binArr[i] = flat[i] < 150 ? 0 : 255;
-        eraseTableLines(binArr, cw, ch, 150);
-        resolve({ gray: arrayToCanvas(grayArr, cw, ch), bin: arrayToCanvas(binArr, cw, ch), width: cw, height: ch });
-        return;
-      }catch(e){ console.error('preprocess gagal, pakai gambar asli', e); }
-      resolve({ gray: canvas, bin: canvas, width: cw, height: ch });
-    };
+    img.onload = ()=>resolve(img);
     img.onerror = ()=>reject(new Error('Gagal memuat gambar KK'));
     img.src = dataUrl;
+  });
+}
+/* Putar data URL sebesar deg (90/180/270) — dipakai pratinjau & OCR. */
+function rotateDataUrl(dataUrl, deg){
+  deg = ((deg||0)%360+360)%360;
+  if(!deg) return Promise.resolve(dataUrl);
+  return muatGambarKK(dataUrl).then((src)=>{
+    const swap = (deg===90 || deg===270);
+    const ow = swap ? src.height : src.width;
+    const oh = swap ? src.width : src.height;
+    const cap = 2600;                       // batasi supaya hemat memori di HP
+    const s = Math.min(1, cap / Math.max(ow, oh));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(ow*s));
+    c.height = Math.max(1, Math.round(oh*s));
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.save();
+    ctx.translate(c.width/2, c.height/2);
+    ctx.rotate(deg * Math.PI / 180);
+    ctx.drawImage(src, -src.width*s/2, -src.height*s/2, src.width*s, src.height*s);
+    ctx.restore();
+    if(src.close) try{ src.close(); }catch(e){}
+    return c.toDataURL('image/jpeg', 0.92);
+  });
+}
+/* Ambang hitam-putih otomatis (Otsu): menyesuaikan diri dengan foto gelap,
+   silau, atau hasil scan pudar. Ambang tetap 150 dulu membuat foto malam
+   jadi hitam semua. */
+function otsuThreshold(gray){
+  const n = gray.length;
+  if(!n) return 150;
+  const hist = new Uint32Array(256);
+  for(let i=0; i<n; i++) hist[gray[i]]++;
+  let total = 0;
+  for(let t=0; t<256; t++) total += t * hist[t];
+  let sumB = 0, wB = 0, maxVar = -1, thr = 150;
+  for(let t=0; t<256; t++){
+    wB += hist[t];
+    if(!wB) continue;
+    const wF = n - wB;
+    if(!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB, mF = (total - sumB) / wF;
+    const v = wB * wF * (mB - mF) * (mB - mF);
+    if(v > maxVar){ maxVar = v; thr = t; }
+  }
+  return Math.min(235, Math.max(60, thr));
+}
+/* Cari baris-baris teks pada gambar hitam-putih KK, lalu kembalikan rentang
+   tinggi tiap baris. Ini yang membuat OCR tidak perlu menebak tata letak
+   tabel: tiap baris dibaca satu per satu (mode satu baris). */
+function kkFindRowBands(bin, w, h){
+  const prof = new Uint32Array(h);
+  for(let y=0; y<h; y++){
+    const off = y*w;
+    let cnt = 0, run = 0;
+    for(let x=0; x<w; x++){
+      if(bin[off+x] < 128){ run++; }
+      else if(run){ cnt += run + 3; run = 0; }
+    }
+    if(run) cnt += run + 3;
+    prof[y] = cnt;
+  }
+  const minInk = Math.max(12, Math.round(w * 0.008));
+  let bands = [];
+  let y = 0;
+  const gapMax = Math.max(3, Math.round(h/300));
+  while(y < h){
+    if(prof[y] > minInk){
+      const s = y;
+      let gap = 0, last = y;
+      y++;
+      while(y < h){
+        if(prof[y] > minInk){ last = y; gap = 0; }
+        else { gap++; if(gap > gapMax) break; }
+        y++;
+      }
+      bands.push({ y0:s, y1:last });
+    } else y++;
+  }
+  // Pisahkan pita tinggi (biasanya beberapa baris yang menempel karena garis
+  // tabel/noise) pada titik paling sepi di tengahnya.
+  const split = (b, depth)=>{
+    const height = b.y1 - b.y0 + 1;
+    const hs = bands.map(x=>x.y1-x.y0+1).sort((a,c)=>a-c);
+    const med = hs[Math.floor(hs.length/2)] || 1;
+    if(depth > 3 || height < Math.max(18, med*2.2)) return [b];
+    let minPos = -1, minVal = 1e9;
+    const from = b.y0 + Math.floor(height*0.28), to = b.y1 - Math.floor(height*0.28);
+    for(let yy=from; yy<=to; yy++){ if(prof[yy] < minVal){ minVal = prof[yy]; minPos = yy; } }
+    if(minPos < b.y0 + 8 || b.y1 < minPos + 8) return [b];
+    let peak = 0;
+    for(let yy=b.y0; yy<=b.y1; yy++) if(prof[yy] > peak) peak = prof[yy];
+    if(minVal > peak*0.45) return [b];
+    return split({ y0:b.y0, y1:minPos }, depth+1).concat(split({ y0:minPos+1, y1:b.y1 }, depth+1));
+  };
+  const out = [];
+  bands.forEach(b=>{ split(b, 0).forEach(x=>out.push(x)); });
+  return out.filter(b => (b.y1 - b.y0 + 1) >= 6);
+}
+/* Potong canvas berdasarkan rentang tinggi piksel (y0..y1). */
+function cropCanvasY(src, y0, y1){
+  const sh = Math.max(4, Math.min(src.height, y1) - Math.max(0, y0) + 1);
+  const sy = Math.max(0, y0);
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = sh;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(src, 0, sy, src.width, sh, 0, 0, src.width, sh);
+  return c;
+}
+function buildKKVariants(dataUrl){
+  return muatGambarKK(dataUrl).then((img)=>{
+    // Batasi jumlah piksel: foto iPhone 12 MP kalau diperbesar bisa melewati
+    // batas canvas Safari (dan bikin tab kehabisan memori). Maksimal ±11 juta
+    // piksel, tetap cukup tajam untuk NIK yang kecil.
+    const MAX_PX = 11000000;
+    let tw = img.width < 2400 ? Math.min(img.width*3, 2400) : Math.min(img.width, 2800);
+    while(Math.round(tw) * Math.round(img.height * tw / img.width) > MAX_PX && tw > 900) tw *= 0.9;
+    const cw = Math.round(tw), ch = Math.round(img.height * tw / img.width);
+    const canvas = document.createElement('canvas');
+    canvas.width = cw; canvas.height = ch;
+    const ctx = canvas.getContext('2d', { willReadFrequently:true });
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, cw, ch);
+    if(img.close) try{ img.close(); }catch(e){}
+    try{
+      const imgData = ctx.getImageData(0, 0, cw, ch);
+      const d = imgData.data;
+      const gray = new Uint8ClampedArray(cw*ch);
+      for(let i=0, p=0; i<d.length; i+=4, p++){
+        gray[p] = 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2];
+      }
+      // Ambang menyesuaikan foto (gelap / silau / scan pudar), bukan 150 tetap.
+      const thr = otsuThreshold(gray);
+      const sharp = sharpenGray(gray, cw, ch);
+      const flat = flattenBackground(sharp, cw, ch);
+      // Hapus garis tabel KK (garis panjang lurus) — kalau dibiarkan, garis ini
+      // terbaca sebagai huruf/“|” dan merusak pemisahan baris & kolom.
+      const grayArr = new Uint8Array(flat);
+      eraseTableLines(grayArr, cw, ch, Math.max(110, Math.min(200, thr)));
+      const binArr = new Uint8Array(cw*ch);
+      for(let i=0; i<binArr.length; i++) binArr[i] = flat[i] < thr ? 0 : 255;
+      eraseTableLines(binArr, cw, ch, 150);
+      const gCanvas = arrayToCanvas(grayArr, cw, ch);
+      const bCanvas = arrayToCanvas(binArr, cw, ch);
+      // Satu canvas per baris teks: OCR mode "satu baris" jauh lebih tepat
+      // daripada menebak tata letak tabel sekaligus.
+      const bands = kkFindRowBands(binArr, cw, ch).slice(0, 45);
+      const rows = bands.map(b=>{
+        const pad = Math.round((b.y1-b.y0+1)*0.12) + 2;
+        const y0 = Math.max(0, b.y0-pad), y1 = Math.min(ch-1, b.y1+pad);
+        return { y0, y1, gray: cropCanvasY(gCanvas, y0, y1), bin: cropCanvasY(bCanvas, y0, y1) };
+      });
+      return { gray: gCanvas, bin: bCanvas, rows, width: cw, height: ch, thr };
+    }catch(e){ console.error('preprocess gagal, pakai gambar asli', e); }
+    return { gray: canvas, bin: canvas, rows: [], width: cw, height: ch, thr: 150 };
   });
 }
 /* Potong sebagian tinggi canvas (dipakai untuk membaca bagian kop: No. KK). */
@@ -2208,14 +2373,14 @@ function eraseTableLines(bin, w, h, thr){
 /* Penajaman sederhana kernel [0,-1,0 / -1,5,-1 / 0,-1,0] — cukup untuk
    mempertegas tepi huruf pada foto yang agak blur, tanpa library tambahan. */
 function sharpenGray(src, w, h){
-  const out = new Float32Array(w*h);
+  const out = new Uint8ClampedArray(w*h);
   for(let y=0; y<h; y++){
     for(let x=0; x<w; x++){
       const i = y*w + x;
       const s0 = src[i];
       const sl = x>0 ? src[i-1] : s0, sr = x<w-1 ? src[i+1] : s0;
       const su = y>0 ? src[i-w] : s0, sd = y<h-1 ? src[i+w] : s0;
-      let v = s0*3 - 0.5*(sl+sr+su+sd); // penajaman lembut (tidak menggandakan noise)
+      const v = s0*3 - 0.5*(sl+sr+su+sd); // penajaman lembut (tidak menggandakan noise)
       out[i] = v < 0 ? 0 : (v > 255 ? 255 : v);
     }
   }
@@ -2225,10 +2390,13 @@ function sharpenGray(src, w, h){
    0..255 berkontras tinggi. Kertas abu-abu, bayangan, dan sisi foto yang gelap
    menjadi putih rata, sedangkan tulisan tetap gelap.
    Rata-rata dihitung dengan penjumlahan jendela (bukan integral image 64-bit),
-   supaya pemakaian memori kecil dan tidak membuat browser HP kehabisan memori. */
+   supaya pemakaian memori kecil dan tidak membuat browser HP kehabisan memori.
+   Penampung jumlah memakai Uint16 kalau muat (jendela × 255 < 65535), jadi
+   setengah lebih hemat di iPhone. */
 function flattenBackground(src, w, h){
   const r = Math.max(24, Math.round(w/26));
-  const hsum = new Uint32Array(w*h);   // jumlah piksel pada jendela horizontal tiap titik
+  const maxSum = (2*r+1) * 255;
+  const hsum = maxSum <= 65535 ? new Uint16Array(w*h) : new Uint32Array(w*h);
   for(let y=0; y<h; y++){
     const off = y*w;
     let sum = 0;
@@ -2263,44 +2431,132 @@ function flattenBackground(src, w, h){
 async function handleKKUpload(e){
   const file = e.target.files[0];
   if(!file) return;
+  e.target.value = '';
   closeSheet('sheet-tambah');
   showScanProgress(0.02, 'Menyiapkan berkas...');
+  editingWargaId = null;
+  pendingKKRotation = 0; lastKKRaw = '';
   try{
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     pendingKKImage = isPdf ? await pdfFileToImageDataUrl(file) : await fileToDataUrl(file);
-    showScanProgress(0.08, 'Mempertajam gambar...');
-    const extracted = await scanKKWithOCR(pendingKKImage);
-    hideScanProgress();
-    editingWargaId = null;
-    document.getElementById('form-title').textContent = 'Konfirmasi data hasil scan';
-    document.getElementById('form-kk-preview').src = pendingKKImage;
-    document.getElementById('form-kk-preview').style.display='block';
-    document.getElementById('btn-retake-kk').style.display='block';
-    document.getElementById('scan-warning').style.display='block';
-    document.getElementById('f-nokk').value = extracted.no_kk||'';
-    document.getElementById('f-kepala').value = extracted.kepala_keluarga||'';
-    document.getElementById('f-alamat').value = extracted.alamat||'';
-    document.getElementById('f-blok').value = '';
-    document.getElementById('f-wa').value = '';
-    document.getElementById('f-iuran').value = '';
-    document.getElementById('f-jenis-kk').value = 'tetap';
-    const anggotaText = (extracted.anggota||[]).map(a=>[a.nama||'',a.nik||'',a.status||''].join(', ')).join('\n');
-    document.getElementById('f-anggota').value = anggotaText;
-    openSheet('sheet-form');
-    const jmlAnggota = (extracted.anggota||[]).length;
-    if(jmlAnggota>0 || extracted.no_kk){
-      const infoKK = extracted.no_kk ? ('No. KK '+extracted.no_kk) : 'No. KK belum terbaca';
-      toast('✅ '+jmlAnggota+' anggota terbaca · '+infoKK+' — cek ulang angka NIK sebelum menyimpan');
-    } else {
-      toast('⚠️ Tulisan sulit terbaca. Silakan lengkapi manual, atau coba foto ulang lebih terang & lurus.');
-    }
   }catch(err){
-    console.error(err);
+    console.error('Berkas KK gagal dimuat:', err);
     hideScanProgress();
-    toast('Gagal membaca berkas KK. Coba foto lebih terang & lurus, pakai PDF hasil download resmi, atau isi manual.');
+    pendingKKImage = null;
+    toast('Berkas tidak bisa dibuka. Coba foto ulang, atau isi manual.');
     openManualForm();
+    return;
   }
-  e.target.value = '';
+  await jalankanBacaKK();
+}
+
+/* Jalankan OCR untuk gambar KK yang sedang dipegang — dipakai saat unggah,
+   saat gambar diputar, dan saat tombol "Coba baca ulang" ditekan. Kalau OCR
+   gagal total, formulir tetap dibuka kosong supaya bisa diisi manual. */
+async function jalankanBacaKK(){
+  if(!pendingKKImage){ toast('Belum ada foto KK yang bisa dibaca'); return; }
+  showScanProgress(0.04, 'Menyiapkan gambar...');
+  let hasil = null, pesan = '';
+  try{
+    hasil = await scanKKWithOCR(pendingKKImage, pendingKKRotation);
+  }catch(err){
+    console.error('OCR KK gagal:', err);
+    pesan = (err && err.message) ? err.message : 'gagal membaca gambar';
+  }
+  hideScanProgress();
+  await tampilkanHasilKK(hasil, pesan);
+}
+
+async function tampilkanHasilKK(hasil, pesan){
+  editingWargaId = null;
+  document.getElementById('form-title').textContent = hasil ? 'Konfirmasi data hasil scan' : 'Isi data warga (manual)';
+  const img = document.getElementById('form-kk-preview');
+  try{
+    img.src = pendingKKRotation ? await rotateDataUrl(pendingKKImage, pendingKKRotation) : pendingKKImage;
+    img.style.display = 'block';
+  }catch(e){ img.style.display = 'none'; }
+  document.getElementById('btn-retake-kk').style.display = 'inline-flex';
+  document.getElementById('scan-warning').style.display = 'block';
+
+  // Isian yang bukan hasil OCR (blok, WA, iuran, jenis KK) dipertahankan kalau
+  // pengguna sudah mengisinya sebelum menekan putar / baca ulang.
+  const simpan = {};
+  ['f-blok','f-wa','f-iuran','f-jenis-kk'].forEach(id=>{
+    const el = document.getElementById(id); if(el) simpan[id] = el.value;
+  });
+
+  const ex = hasil || { no_kk:'', kepala_keluarga:'', alamat:'', anggota:[] };
+  document.getElementById('f-nokk').value = ex.no_kk || '';
+  document.getElementById('f-kepala').value = ex.kepala_keluarga || '';
+  document.getElementById('f-alamat').value = ex.alamat || '';
+  document.getElementById('f-anggota').value = (ex.anggota||[])
+    .map(a=>[a.nama||'', a.nik||'', a.status||'', a.golDarah||''].join(', ')).join('\n');
+  Object.keys(simpan).forEach(id=>{
+    const el = document.getElementById(id);
+    if(el && simpan[id]) el.value = simpan[id];
+  });
+  if(!simpan['f-jenis-kk']) document.getElementById('f-jenis-kk').value = 'tetap';
+
+  lastKKRaw = (hasil && hasil.rawText) ? hasil.rawText : '';
+  renderKKResultBox(hasil, pesan);
+  openSheet('sheet-form');
+
+  const jml = (ex.anggota||[]).length;
+  if(pesan){
+    toast('⚠️ Pembacaan otomatis gagal. Coba putar gambar / baca ulang, atau isi manual.');
+  } else if(jml>0 || ex.no_kk){
+    const infoKK = ex.no_kk ? ('No. KK '+ex.no_kk) : 'No. KK belum terbaca';
+    toast('✅ '+jml+' anggota terbaca · '+infoKK+' — cek ulang angka NIK sebelum menyimpan');
+  } else {
+    toast('⚠️ Tulisan sulit terbaca. Silakan lengkapi manual, atau putar gambar lalu coba lagi.');
+  }
+}
+
+function renderKKResultBox(hasil, pesan){
+  const box = document.getElementById('kk-result-box');
+  if(!box) return;
+  box.style.display = 'block';
+  const ex = hasil || { no_kk:'', anggota:[] };
+  const jml = (ex.anggota||[]).length;
+  const kkOk = /^\d{16}$/.test(ex.no_kk||'');
+  const nikBad = (ex.anggota||[]).filter(a=>!/^\d{16}$/.test(a.nik||'')).length;
+  const sum = document.getElementById('kk-result-summary');
+  if(sum) sum.textContent = [jml ? (jml+' anggota') : 'belum ada anggota', kkOk ? 'No. KK terbaca' : 'No. KK belum terbaca',
+    pendingKKRotation ? ('diputar '+pendingKKRotation+'°') : ''].filter(Boolean).join(' · ');
+  const warn = document.getElementById('kk-result-warn');
+  if(warn){
+    const w = [];
+    if(pesan) w.push('Pembacaan otomatis gagal ('+pesan+'). Isi datanya manual di bawah.');
+    if(!kkOk && (jml || ex.alamat)) w.push('No. KK belum terbaca 16 digit — cek / tulis ulang.');
+    if(nikBad) w.push(nikBad+' NIK belum 16 digit — betulkan baris yang bersangkutan.');
+    if(!jml && !pesan) w.push('Belum ada anggota yang terbaca. Coba putar gambar atau tekan "Coba baca ulang", atau isi manual.');
+    warn.innerHTML = w.map(t=>'• '+escapeHTML(t)).join('<br>');
+    warn.style.display = w.length ? 'block' : 'none';
+  }
+  const pre = document.getElementById('kk-raw-text');
+  if(pre){ pre.textContent = lastKKRaw || '(mesin tidak menemukan teks pada gambar ini)'; pre.classList.add('hidden'); }
+}
+
+function putarKK(deg){
+  if(!pendingKKImage){ toast('Belum ada foto KK'); return; }
+  pendingKKRotation = (((pendingKKRotation + deg) % 360) + 360) % 360;
+  jalankanBacaKK();
+}
+function ulangBacaKK(){
+  if(!pendingKKImage){ toast('Belum ada foto KK'); return; }
+  jalankanBacaKK();
+}
+function toggleKKRaw(){
+  const pre = document.getElementById('kk-raw-text');
+  if(pre) pre.classList.toggle('hidden');
+}
+function buangHasilKK(){
+  ['f-nokk','f-kepala','f-alamat','f-blok','f-wa','f-iuran','f-anggota'].forEach(id=>{
+    const el = document.getElementById(id); if(el) el.value = '';
+  });
+  document.getElementById('f-jenis-kk').value = 'tetap';
+  document.getElementById('form-title').textContent = 'Tambah data warga (manual)';
+  toast('Kolom dikosongkan — silakan isi manual');
 }
 
 function showScanProgress(pct, label){
@@ -2349,21 +2605,35 @@ async function ocrPass(worker, canvas, psm, whitelist, label, base, span){
   const res = await worker.recognize(canvas);
   return (res && res.data && res.data.text) ? res.data.text : '';
 }
-async function scanKKWithOCR(imageDataUrl){
-  showScanProgress(0.1, 'Menjernihkan gambar KK...');
+async function scanKKWithOCR(imageDataUrl, rotasi){
+  showScanProgress(0.06, 'Menjernihkan gambar KK...');
+  if(rotasi) imageDataUrl = await rotateDataUrl(imageDataUrl, rotasi);
   const v = await buildKKVariants(imageDataUrl);
-  showScanProgress(0.16, 'Menyiapkan mesin pembaca...');
-  const worker = await Tesseract.createWorker('ind', 1, {
+  showScanProgress(0.14, 'Menyiapkan mesin pembaca...');
+  const workerOpts = {
     logger: (m)=>{
       if(m.status==='recognizing text'){ showScanProgress(ocrBase + m.progress*ocrSpan, ocrLabel); }
       else if(m.status){ showScanProgress(ocrBase, m.status); }
     }
-  });
+  };
+  let worker;
+  try{
+    worker = await Tesseract.createWorker('ind', 1, workerOpts);
+  }catch(e){
+    // Data bahasa 'ind' gagal diunduh (jaringan/precache) — pakai 'eng' yang
+    // tetap bisa membaca huruf Latin & angka pada KK.
+    console.warn('Bahasa ind gagal dimuat, mencoba eng:', e);
+    worker = await Tesseract.createWorker('eng', 1, workerOpts);
+  }
   const results = [];
   const pool = new Set();
   const extraRuns = [];
+  const rawParts = [];
   let working = v.gray;
-  const addText = (txt)=>{
+  const addText = (txt, tag)=>{
+    if(!txt) return parseKKText('');
+    if(tag) rawParts.push('── tahap: '+tag+' ──');
+    rawParts.push(txt);
     collectNikPool(txt).forEach(n=>pool.add(n));
     const p = parseKKText(txt);
     results.push(p);
@@ -2375,20 +2645,40 @@ async function scanKKWithOCR(imageDataUrl){
   };
   try{
     // Tahap 1 (wajib): kalau gagal, biarkan error naik supaya form manual dibuka.
-    addText(await ocrPass(worker, v.gray, 6, '', 'Membaca teks KK (tahap 1)...', 0.2, 0.28));
+    addText(await ocrPass(worker, v.gray, 6, '', 'Membaca teks KK (tahap 1)...', 0.18, 0.22), 'seluruh halaman (abu-abu)');
 
     let cur = mergeKK(results);
+    // Tahap 2: gambar hitam-putih, mode kolom — sering lebih jelas untuk foto
+    // yang silau / kertas abu-abu.
     if(!isKKGood(cur, false)){
       await safe(async ()=>{
-        addText(await ocrPass(worker, v.bin, 4, '', 'Membaca ulang dengan cara lain (tahap 2)...', 0.48, 0.16));
+        addText(await ocrPass(worker, v.bin, 4, '', 'Membaca ulang dengan cara lain (tahap 2)...', 0.4, 0.12), 'seluruh halaman (hitam-putih)');
       });
       cur = mergeKK(results);
     }
+    // Tahap 3: baris demi baris. Tiap baris teks dibaca terpisah (mode satu
+    // baris) sehingga kolom nama / NIK / tanggal tidak saling bercampur walau
+    // garis tabel sudah hilang dari gambar.
+    if(!isKKGood(cur, false) && (v.rows||[]).length){
+      const rows = v.rows;
+      await safe(async ()=>{
+        const lines = [];
+        for(let i=0; i<rows.length; i++){
+          const base = 0.52 + 0.22 * (i / rows.length);
+          const span = 0.22 / rows.length;
+          const t = await ocrPass(worker, rows[i].gray, 7, '', 'Membaca baris '+(i+1)+' dari '+rows.length+'...', base, span);
+          if(t && t.trim()) lines.push(t.trim());
+        }
+        if(lines.length) addText(lines.join('\n'), 'baris demi baris ('+lines.length+' baris)');
+      });
+      cur = mergeKK(results);
+    }
+    // Tahap 4: gambar diputar 90/270/180 — hanya kalau belum ada anggota sama sekali.
     if(cur.anggota.length === 0){
       for(const deg of [90, 270, 180]){
         const ok = await safe(async ()=>{
           const rc = rotateCanvas(v.gray, deg);
-          const p = addText(await ocrPass(worker, rc, 6, '', 'Gambar miring/terbalik, mencoba memutar...', 0.64, 0.07));
+          const p = addText(await ocrPass(worker, rc, 6, '', 'Gambar miring/terbalik, mencoba memutar...', 0.74, 0.06), 'diputar '+deg+'°');
           if(p.anggota.length > 0){ working = rc; return true; }
           return false;
         });
@@ -2396,24 +2686,29 @@ async function scanKKWithOCR(imageDataUrl){
       }
       cur = mergeKK(results);
     }
+    // Tahap 5: hanya angka — untuk NIK yang janggal & nomor KK berhuruf hias.
     if(cur.anggota.some(a=>!nikPlausible(a.nik))){
       await safe(async ()=>{
-        const txt = await ocrPass(worker, working, 6, '0123456789 -', 'Membaca ulang deret angka NIK...', 0.72, 0.1);
+        const txt = await ocrPass(worker, working, 6, '0123456789 -', 'Membaca ulang deret angka NIK...', 0.82, 0.08);
+        if(txt) rawParts.push('── tahap: hanya angka ──', txt);
         collectNikPool(txt).forEach(n=>pool.add(n));
       });
     }
     await safe(async ()=>{
       const top = cropCanvasFrac(working, 0, 0.22);
-      const txt = await ocrPass(worker, top, 6, '0123456789 ', 'Membaca nomor KK...', 0.84, 0.08);
+      const txt = await ocrPass(worker, top, 6, '0123456789 ', 'Membaca nomor KK...', 0.9, 0.05);
+      if(txt) rawParts.push('── tahap: nomor KK ──', txt);
       findDigitRunsInText(txt).forEach(r=>extraRuns.push(r));
     });
-    showScanProgress(0.95, 'Memeriksa & merapikan hasil...');
+    showScanProgress(0.96, 'Memeriksa & merapikan hasil...');
   } finally {
     try{ await worker.terminate(); }catch(e){}
   }
   const merged = mergeKK(results);
   extraRuns.forEach(r=>merged.kkRuns.push(r));
-  return finalizeKK(merged, pool);
+  const fin = finalizeKK(merged, pool);
+  fin.rawText = rawParts.join('\n').trim();
+  return fin;
 }
 
 /* ---------- Alat bantu angka / NIK ---------- */
@@ -2551,7 +2846,17 @@ function kkGenderOf(text){
   return '';
 }
 function kkGolOf(text){
-  const t = String(text||'').toUpperCase()
+  const up = String(text||'').toUpperCase();
+  // Utama: di KK, Gol. Darah tepat mengikuti kolom Jenis Kelamin. Cara ini
+  // tetap benar walau di kanannya masih ada kolom Agama / Pendidikan / Pekerjaan
+  // (yang dulu membuat syarat "gol harus di akhir baris" gagal).
+  const mgPos = up.match(/\b(?:LAKI\s*[-–]?\s*LAKI|LAKI|PEREMPUAN|WANITA|LAKI-LAKI)\b[\s:]+([ABO0]{1,2})\s*([+\-])?(?=\s|$)/);
+  if(mgPos){
+    let g = mgPos[1];
+    if(g === '0') g = 'O';
+    if(['A','B','AB','O'].includes(g)) return g + (mgPos[2] || '');
+  }
+  const t = up
     .replace(/\b(ISLAM|KRISTEN|KATOLIK|KATHOLIK|HINDU|BUDHA|BUDDHA|KONGHUCU|WNI|WNA|LAKI-LAKI|LAKI|PEREMPUAN|TIDAK\s*TAHU)\b/g,' ')
     .replace(/KAWIN\s*(?:TIDAK\s*)?TERCATAT|BELUM\s*KAWIN|CERAI\s*(?:MATI|HIDUP)/g,' ')
     .replace(/\d{1,2}\s*[-\/.]\s*\d{1,2}\s*[-\/.]\s*\d{4}/g,' ')
@@ -2611,16 +2916,25 @@ function kkNamaToksClean(toks, hasDob){
   }
   return arr;
 }
+/* Nama sesudah NIK (tata letak lama kadang menaruh NIK sebelum nama):
+   potong di token tanggal lahir, lalu buang tempat lahir di ujungnya. */
+function kkNamaAfterRun(toks, hasDob){
+  let arr = (toks||[]).slice();
+  const di = arr.findIndex((t,i)=> i < 8 && /\d{1,2}\s*[-\/.]\s*\d{1,2}\s*[-\/.]\s*\d{4}/.test(t));
+  if(di >= 0) arr = arr.slice(0, di);
+  const gi = arr.findIndex(t=>/^(LAKI|LAKI-LAKI|PEREMPUAN|WANITA)$/i.test(t));
+  if(gi >= 0) arr = arr.slice(0, gi);
+  arr = arr.filter(t=>!/^[0-9:.,\-]+$/.test(t) && !/^[0-9OoIl:\-.,]{1,3}$/.test(t));
+  return cleanNama(kkNamaToksClean(arr.slice(0,5), di >= 0 || hasDob).join(' '));
+}
 /* Nama = potongan sebelum NIK. Kalau tidak ada NIK di baris ini, nama = teks sebelum
    tanggal lahir; tempat lahir (kata terakhir sebelum tanggal) dibuang. */
 function kkNamaFromRow(line, info){
   if(info.hasRun){
     const nameToks = info.rest.slice(0, info.run.start);
     let nama = cleanNama(kkNamaToksClean(nameToks, !!info.dob).join(' '));
-    if(!nama){
-      const after = info.rest.slice(info.run.end+1).filter(t=>!/^[0-9OoIl:\-.,]{1,3}$/.test(t));
-      nama = cleanNama(kkNamaToksClean(after.slice(0,4), !!info.dob).join(' '));
-    }
+    // NIK bisa tercetak paling kiri (sebelum nama) — nama diambil dari sisa baris.
+    if(!nama) nama = kkNamaAfterRun(info.rest.slice(info.run.end+1), !!info.dob);
     return nama;
   }
   // Kolom masih terpisah (2+ spasi): sel pertama nomor urut, sel kedua nama.
@@ -2709,7 +3023,10 @@ function parseKKText(text){
     if(info.hasRun){
       nikLines.push({ idx, rowNo: info.rowNo, nik: info.run.digits });
       const nama = kkNamaFromRow(line, info);
-      if(nama && (info.dob || info.gender || info.rowNo!==null)){
+      // Baris ber-NIK selalu dianggap calon anggota (walau namanya belum terbaca),
+      // supaya anggota tidak hilang hanya karena nama gagal dibaca — namanya
+      // nanti diisi cadangan "Anggota N" di finalizeKK.
+      if(nama || info.rowNo!==null || info.dob || info.gender){
         nameRows.push({ idx, rowNo: info.rowNo, nama, dob: info.dob, gender: info.gender, gol: info.gol });
         if(firstMemberIdx<0) firstMemberIdx = idx;
       }
@@ -3079,10 +3396,12 @@ function editWarga(id){
   if(!w) return;
   closeSheet('sheet-detail');
   editingWargaId = id;
+  pendingKKImage = null; pendingKKRotation = 0; lastKKRaw = '';
   document.getElementById('form-title').textContent = 'Edit data warga';
   document.getElementById('form-kk-preview').style.display='none';
   document.getElementById('btn-retake-kk').style.display='none';
   document.getElementById('scan-warning').style.display='none';
+  const box = document.getElementById('kk-result-box'); if(box) box.style.display='none';
   document.getElementById('f-nokk').value = w.noKK||'';
   document.getElementById('f-kepala').value = w.kepala||'';
   document.getElementById('f-alamat').value = w.alamat||'';

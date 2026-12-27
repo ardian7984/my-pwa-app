@@ -120,6 +120,33 @@ function flush(){ out.innerHTML = lines.join('\n'); }
         '1 KAWIN TERCATAT 01-07-2012 KEPALA KELUARGA WNI'
       ].join('\n'),
       expect: { no_kk:'3174012501090003', jml:1, nik:['3174011203800004'], status:['Kepala Keluarga'] }
+    },
+    {
+      name: 'E. NIK tercetak sebelum nama (format kolom lama)',
+      text: [
+        'No. KK : 3174012501090003',
+        '1 3174011203800004 SUNARDI, SE. JAKARTA 12-03-1980 LAKI-LAKI O ISLAM',
+        '1 KAWIN TERCATAT 01-07-2012 KEPALA KELUARGA WNI'
+      ].join('\n'),
+      expect: { no_kk:'3174012501090003', jml:1, nik:['3174011203800004'], status:['Kepala Keluarga'], gol:['O'], nama:['Sunardi, SE.'] }
+    },
+    {
+      name: 'F. Gol. Darah diikuti kolom Agama/Pendidikan/Pekerjaan',
+      text: [
+        '1 SUNARDI, SE. JAKARTA 12-03-1980 LAKI-LAKI O ISLAM SLTA/SEDERAJAT KARYAWAN SWASTA',
+        'NIK : 3174011203800004',
+        '2 DEWI SARTIKA JAKARTA 24-08-1985 PEREMPUAN AB ISLAM SLTA/SEDERAJAT IBU RUMAH TANGGA',
+        'NIK : 3174016408850003'
+      ].join('\n'),
+      expect: { jml:2, nik:['3174011203800004','3174016408850003'], gol:['O','AB'] }
+    },
+    {
+      name: 'G. Nama gagal terbaca tetapi NIK ada — anggota tidak hilang',
+      text: [
+        '1 3301011203800004',
+        '1 KAWIN TERCATAT 01-07-2012 KEPALA KELUARGA WNI'
+      ].join('\n'),
+      expect: { jml:1, nik:['3301011203800004'], status:['Kepala Keluarga'] }
     }
   ];
 
@@ -162,7 +189,67 @@ function flush(){ out.innerHTML = lines.join('\n'); }
       const ok = f.anggota[i] && f.anggota[i].status === s;
       log((ok ? '  PASS' : '  GAGAL') + ' status ke-' + (i+1) + ' (harap ' + s + ')', ok ? 'ok':'bad');
     });
+    if(e.gol) e.gol.forEach((g, i)=>{
+      const ok = f.anggota[i] && f.anggota[i].golDarah === g;
+      log((ok ? '  PASS' : '  GAGAL') + ' gol darah ke-' + (i+1) + ' (harap ' + g + ')', ok ? 'ok':'bad');
+    });
+    if(e.nama) e.nama.forEach((n, i)=>{
+      const ok = f.anggota[i] && f.anggota[i].nama === n;
+      log((ok ? '  PASS' : '  GAGAL') + ' nama ke-' + (i+1) + ' (harap ' + n + ')', ok ? 'ok':'bad');
+    });
   });
+
+  /* ---- Uji fungsi praporses & pemutar gambar ---- */
+  log('', null);
+  log('== H. Praporses gambar (Otsu, deteksi baris, putar)', 'hdr');
+  try{
+    const s2 = code.indexOf('/* Ambil gambar jadi siap-digambar ke canvas.');
+    const e2 = code.indexOf('function buildKKVariants(dataUrl){', s2);
+    if(s2 < 0 || e2 < 0){ log('  GAGAL: bagian praporses tidak ditemukan', 'bad'); }
+    else {
+      const helpers = code.slice(s2, e2);
+      (0, eval)(helpers);
+      log('  eval praporses: OK', 'ok');
+
+      // Otsu: dua puncak 20 dan 220 → ambang di antaranya
+      const g = new Uint8Array(2000);
+      for(let i=0;i<1000;i++) g[i]=20;
+      for(let i=1000;i<2000;i++) g[i]=220;
+      const thr = otsuThreshold(g);
+      const okThr = thr > 20 && thr < 220;
+      log((okThr ? '  PASS' : '  GAGAL') + ' otsuThreshold = ' + thr + ' (harus di antara 20–220)', okThr?'ok':'bad');
+
+      // Deteksi baris: 3 baris teks tiruan
+      const W=200, H=120;
+      const bin = new Uint8Array(W*H).fill(255);
+      [10,40,80].forEach(y0=>{
+        for(let y=y0; y<y0+10; y++) for(let x=20; x<180; x++) bin[y*W+x]=0;
+      });
+      const bands = kkFindRowBands(bin, W, H).map(b=>({y0:b.y0,y1:b.y1}));
+      const okBands = bands.length===3;
+      log((okBands ? '  PASS' : '  GAGAL') + ' kkFindRowBands → ' + bands.length + ' baris (harap 3) ' + JSON.stringify(bands), okBands?'ok':'bad');
+
+      // rotateDataUrl: kanvas 40×20 diputar 90° → 20×40
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 20;
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0,0,40,20);
+      cx.fillStyle = '#000'; cx.fillRect(0,0,10,10);
+      const url = c.toDataURL('image/png');
+      const rot = await rotateDataUrl(url, 90);
+      const dim = await new Promise((resolve)=>{
+        const im = new Image();
+        im.onload = ()=>resolve({w:im.width,h:im.height});
+        im.onerror = ()=>resolve({w:-1,h:-1});
+        im.src = rot;
+      });
+      const okRot = dim.w===20 && dim.h===40;
+      log((okRot ? '  PASS' : '  GAGAL') + ' rotateDataUrl 90° → ' + dim.w + '×' + dim.h + ' (harap 20×40)', okRot?'ok':'bad');
+    }
+  }catch(e){
+    log('  ERROR uji praporses: ' + e.message, 'bad');
+  }
+
   log('', null);
   log('SELESAI', 'hdr');
   flush();
