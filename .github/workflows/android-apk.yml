@@ -1,0 +1,61 @@
+name: Bangun APK Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'manifest.json'
+      - 'sw.js'
+      - 'icon-*.png'
+      - 'undangan-template.jpg'
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Siapkan Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Siapkan Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Siapkan SDK Android
+        uses: android-actions/setup-android@v3
+
+      - name: Pasang platform & build-tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Salin berkas web ke dalam APK
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp index.html sw.js manifest.json icon-192.png icon-512.png undangan-template.jpg android/app/src/main/assets/www/
+          mkdir -p android/app/src/main/res/mipmap
+          cp icon-512.png android/app/src/main/res/mipmap/ic_launcher.png
+
+      - name: Bangun APK (debug, bisa langsung dipasang)
+        run: gradle -p android assembleDebug --no-daemon --stacktrace
+
+      - name: Ganti nama APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk aplikasi-rt.apk
+
+      - name: Unggah APK ke halaman run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aplikasi-RT-APK
+          path: aplikasi-rt.apk
+          if-no-files-found: error

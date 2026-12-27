@@ -9,6 +9,24 @@ masing-masing (localStorage) dan bisa disinkronkan lewat Google Sheets
 Berkas utama hanya tiga: `index.html` (seluruh aplikasi), `sw.js` (service
 worker untuk offline + auto-update), dan `manifest.json` (identitas PWA).
 
+## APK Android siap pasang
+
+Folder `android/` berisi pembungkus Android (WebView) yang **membundel** seluruh
+aplikasi web ke dalam APK, jadi warga cukup mengunduh lalu memasangnya tanpa
+mengatur apa pun: URL & token sinkronisasi, profil RT, dan pengaturan bawaan
+sudah terisi otomatis (berkas `index.html` ikut di dalam APK).
+
+APK dibangun otomatis oleh GitHub Actions (`.github/workflows/android-apk.yml`)
+setiap kali `index.html`/`sw.js`/isi `android/` berubah di branch `main`:
+
+- Buka tab **Actions** → **Bangun APK Android** → pilih run terbaru →
+  unduh **Artifacts → Aplikasi-RT-APK** (`aplikasi-rt.apk`).
+- Di HP Android: buka berkas APK itu, izinkan pemasangan dari sumber ini bila
+  diminta, lalu pasang dan buka aplikasinya. Saat pertama dibuka, aplikasi
+  meminta izin kamera, mikrofon, berkas, dan notifikasi.
+- Berkas yang diunduh dari aplikasi (PDF, Word, Excel, gambar) tersimpan di
+  folder **Download** HP; tautan WhatsApp dibuka di aplikasi WhatsApp.
+
 ## Fitur
 
 **Beranda** — ringkasan Kas RT, jumlah warga lunas/nunggak, sedekah sampah

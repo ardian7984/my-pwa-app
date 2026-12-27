@@ -1941,6 +1941,41 @@ function toast(msg){
   document.body.appendChild(t);
   setTimeout(()=>t.remove(),2600);
 }
+/* ============ SIMPAN BERKAS DI APK ANDROID ============
+   Di APK (WebView Android), tautan unduh biasa (blob/data) tidak menghasilkan
+   apa-apa karena WebView tidak punya pengelola unduhan bawaan. Kalau jembatan
+   native "AndroidRT" tersedia, berkas dikirim ke aplikasi Android untuk ditulis
+   ke folder Download HP. Di browser biasa (PWA iPhone / desktop) fungsi ini
+   mengembalikan false, lalu pemanggil memakai cara lama (tautan unduh). */
+function unduhLewatAndroid(nama, blob){
+  try{
+    if(!window.AndroidRT || typeof window.AndroidRT.mulaiSimpan !== 'function') return false;
+    const baca = new FileReader();
+    baca.onload = ()=>{
+      try{
+        const isi = String(baca.result || '');
+        const koma = isi.indexOf(',');
+        const b64 = koma >= 0 ? isi.slice(koma + 1) : '';
+        if(!window.AndroidRT.mulaiSimpan(nama, blob.type || 'application/octet-stream')){
+          toast('Gagal menyimpan berkas');
+          return;
+        }
+        const POTONGAN = 200000;
+        for(let i=0; i<b64.length; i += POTONGAN){
+          window.AndroidRT.tulisSimpan(b64.slice(i, i + POTONGAN));
+        }
+        const lokasi = window.AndroidRT.selesaiSimpan();
+        toast('Berkas tersimpan di Download' + (lokasi ? ' (' + lokasi + ')' : '') + ': ' + nama);
+      }catch(e){
+        console.error('Gagal menyimpan lewat Android', e);
+        toast('Gagal menyimpan berkas');
+      }
+    };
+    baca.onerror = ()=> toast('Gagal membaca berkas');
+    baca.readAsDataURL(blob);
+    return true;
+  }catch(e){ return false; }
+}
 /* Toast error yang tampil lebih lama & mencolok — supaya kalau ada error nyata
    saat klik tombol (mis. Lihat), pesannya kelihatan jelas dan bisa dilaporkan
    balik, bukan cuma "diam saja tidak terjadi apa-apa". */
@@ -4848,6 +4883,7 @@ function pdfDeliver(bytes, fileName, title){
   let file = null;
   try{ file = new File([blob], fileName, { type:'application/pdf' }); }catch(e){ file = null; }
   const download = ()=>{
+    if(unduhLewatAndroid(fileName, blob)) return 'downloaded';
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = fileName; a.rel = 'noopener';
@@ -5193,6 +5229,10 @@ function downloadDocxFromHTML(filename, bodyHTML){
   if(!docPastikanAset(bodyHTML)) return;
   try{
     const blob = buildDocxBlob(bodyHTML);
+    if(unduhLewatAndroid(filename, blob)){
+      toast('File Word tersimpan di Download — buka lewat Files lalu pilih Word / WPS');
+      return;
+    }
     const a = document.createElement('a');
     const url = URL.createObjectURL(blob);
     a.href = url;
@@ -5449,9 +5489,11 @@ async function downloadLaporanKeuanganXLSX(){
 
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const namaXlsx = `Laporan_Keuangan_RT_${d.bulanNama}_${d.tahun}.xlsx`;
+    if(unduhLewatAndroid(namaXlsx, blob)) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `Laporan_Keuangan_RT_${d.bulanNama}_${d.tahun}.xlsx`;
+    a.download = namaXlsx;
     a.click();
   }catch(e){
     console.error('Gagal membuat Excel', e);
@@ -5471,9 +5513,11 @@ async function downloadLaporanKeuanganDOCX(){
       .letter-kop{text-align:center;border-bottom:3px double #111;padding-bottom:10px;margin-bottom:16px;}
     </style></head><body>${bodyHTML}</body></html>`;
     const blob = htmlDocx.asBlob(fullHTML);
+    const namaDocx = `Laporan_Keuangan_RT_${d.bulanNama}_${d.tahun}.docx`;
+    if(unduhLewatAndroid(namaDocx, blob)) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `Laporan_Keuangan_RT_${d.bulanNama}_${d.tahun}.docx`;
+    a.download = namaDocx;
     a.click();
   }catch(e){
     console.error('Gagal membuat Word', e);
@@ -5910,6 +5954,10 @@ async function downloadUndangan(){
   toast('Menyiapkan gambar...');
   try{
     const canvas = await renderUndanganToCanvas();
+    if(window.AndroidRT && typeof window.AndroidRT.mulaiSimpan === 'function'){
+      const blob = await new Promise(r=>canvas.toBlob(r, 'image/png'));
+      if(blob && unduhLewatAndroid('undangan-kumpulan-rt.png', blob)) return;
+    }
     const link = document.createElement('a');
     link.download = 'undangan-kumpulan-rt.png';
     link.href = canvas.toDataURL('image/png');
@@ -5929,6 +5977,7 @@ async function cetakPosterUndangan(){
       await navigator.share({files:[file], title:'Undangan Kumpulan RT'});
       return;
     }
+    if(unduhLewatAndroid('undangan-kumpulan-rt.png', blob)){ toast('Gambar poster tersimpan'); return; }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = 'undangan-kumpulan-rt.png';
@@ -5949,6 +5998,8 @@ async function shareUndanganWA(){
       const file = new File([blob], 'undangan-kumpulan-rt.png', {type:'image/png'});
       if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
         await navigator.share({files:[file], title:'Undangan Kumpulan RT'});
+      } else if(unduhLewatAndroid('undangan-kumpulan-rt.png', blob)){
+        toast('Gambar tersimpan, silakan kirim manual lewat WhatsApp');
       } else {
         const link = document.createElement('a');
         link.download = 'undangan-kumpulan-rt.png';
