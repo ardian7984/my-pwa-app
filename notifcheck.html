@@ -192,6 +192,7 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   check('pengumuman buatan sendiri tidak bunyi di HP sendiri', terkirim.length === 1);
 
   // APK Android: notifikasi lewat jembatan AndroidRT
+  tampilkanNotifikasi = asliTampilkan;
   let jembatan = [];
   window.AndroidRT = { notifikasi: (j, i)=>{ jembatan.push({j, i}); } };
   try{
@@ -201,7 +202,6 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
     check('APK Android: notifikasi lewat jembatan AndroidRT (' + e.message + ')', false);
   }
   window.AndroidRT = undefined;
-  tampilkanNotifikasi = asliTampilkan;
 
   log('', null);
   log('SELESAI', 'hdr');
