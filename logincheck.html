@@ -80,6 +80,7 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   check('bagian login ditemukan (' + blokLogin.length + ')', blokLogin.length > 0);
 
   const STATE = { profil:{ namaSingkat:'RT 01', ketua:'KUSWANDI' }, accounts:{} };
+  const STORAGE_KEY = 'rt-app-data-v1';
   let toastTerakhir = '';
   function toast(m){ toastTerakhir = m; }
   let confirmJawab = false;
