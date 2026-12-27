@@ -189,7 +189,12 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   log('== Sesi tersimpan (buka lagi cukup PIN)', 'hdr');
   localStorage.setItem('rt-app-auth', JSON.stringify({ role:'warga', loginAt: Date.now() }));
   const sebelum = loginCount;
-  initAuth();
+  try{
+    initAuth();
+    check('initAuth berjalan tanpa error', true);
+  }catch(e){
+    check('initAuth berjalan tanpa error (' + e.message + ')', false);
+  }
   check('aplikasi tidak langsung terbuka (minta PIN dulu)', loginCount === sebelum);
   check('peran terakhir diingat: warga', document.getElementById('login-role-warga').classList.contains('active') && dots() === 4);
   check('keterangan layar: "' + document.getElementById('login-subtitle').textContent + '"',
