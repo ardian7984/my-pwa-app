@@ -156,6 +156,12 @@ dan Keluar.
 - Setiap pengumuman baru dari pengurus memunculkan **notifikasi HP** warga
   (lewat Service Worker / Android di dalam APK). Pengumuman yang sudah pernah
   dibunyikan dicatat supaya tidak dobel.
+- **Konfirmasi kehadiran acara** — pada pengumuman yang ditandai acara, warga
+  menekan **✅ Hadir** (dengan jumlah orang) atau **❌ Tidak hadir**, dan bisa
+  mengubahnya kapan saja. Jawaban disimpan per HP dan ikut sinkron, sehingga
+  pengurus melihat jumlah & daftar nama yang hadir di kartu acara dan Agenda
+  Terdekat, dengan tombol **Salin daftar hadir**.
+
 - Pengurus bisa menandai pengumuman sebagai **acara** (tanggal & jam). Acara
   yang belum lewat tampil di **Agenda terdekat** di Beranda (dan halaman
   Laporan untuk akun warga) berisi nama acara, tanggal, jam, dan **hitung

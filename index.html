@@ -1531,8 +1531,9 @@ let STATE = {
   surat: [],   // {id, tgl, nama, nik, keperluan, nomor}
   undangan: [],  // {id, tgl, tanggalAcara, penyelenggara, pasaran}
   pengumuman: [], // {id, tgl, judul, isi, pengirim}
-  notulen: [],   // {id, tgl, nomor, judul, tanggal, waktu, tempat, pemimpin, notulis, peserta, isi, keputusan, ringkasan, sumber:'ketik'|'suara'}
-  pengeluaran: [] // {id, tgl:'YYYY-MM-DD', kategori, nominal, penerima, keterangan, dibuat}
+  notulen: [],   // {id, tgl, nomor, judul, tanggal, waktu, tempat, pemimpin, notulis, peserta, isi, keputusan, tindakLanjut, ringkasan, sumber:'ketik'|'suara'}
+  pengeluaran: [], // {id, tgl:'YYYY-MM-DD', kategori, nominal, penerima, keterangan, dibuat}
+  kehadiran: []  // {id, pengumumanId, deviceId, nama, jawaban:'hadir'|'tidak', jumlah, tgl}
 };
 let currentView = 'dashboard';
 let currentBulan = monthKey(new Date());
@@ -1744,6 +1745,7 @@ async function loadState(){
       if(!STATE.pengumuman) STATE.pengumuman = [];
       if(!Array.isArray(STATE.notulen)) STATE.notulen = [];
       if(!Array.isArray(STATE.pengeluaran)) STATE.pengeluaran = [];
+      if(!Array.isArray(STATE.kehadiran)) STATE.kehadiran = [];
       if(!STATE.profil.namaSingkat) STATE.profil.namaSingkat = 'RT 01';
     }
   }catch(e){ console.error('load failed', e); }
@@ -2107,6 +2109,16 @@ async function pullFromServer(silent, paksa){
         console.log('Pull pengeluaran kosong dari server, data lokal dipertahankan.');
       } else {
         STATE.pengeluaran = incomingPengeluaran;
+      }
+    }
+    // KONFIRMASI KEHADIRAN ACARA: jawaban dari semua HP warga digabung di sini
+    // (id tiap jawaban memuat id perangkat, jadi satu HP satu jawaban per acara).
+    if(Array.isArray(data.kehadiran)){
+      const incomingKehadiran = filterTombstoned('kehadiran', data.kehadiran);
+      if(incomingKehadiran.length===0 && (STATE.kehadiran||[]).length>0){
+        console.log('Pull kehadiran kosong dari server, data lokal dipertahankan.');
+      } else {
+        STATE.kehadiran = incomingKehadiran;
       }
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE));
@@ -4364,6 +4376,142 @@ function getAcaraTerdekat(){
     .sort((a, b)=> a.waktu - b.waktu)
     .slice(0, 10);
 }
+/* ---- KONFIRMASI KEHADIRAN ACARA (RSVP) ----
+   Di setiap pengumuman yang ditandai acara, warga menekan Hadir / Tidak hadir
+   (jawaban bisa diubah, disertai jumlah orang). Jawaban disimpan PER HP
+   (id perangkat) dan ikut sinkron, jadi pengurus melihat jumlah & daftar nama
+   yang hadir yang terhitung dari semua HP warga. */
+const PERANGKAT_ID_KEY = 'rt-app-perangkat-id';
+const RSVP_NAMA_KEY = 'rt-app-nama-kehadiran';
+function perangkatId(){
+  try{
+    let v = localStorage.getItem(PERANGKAT_ID_KEY);
+    if(!v || !/^[\w-]+$/.test(v)){ v = uid(); localStorage.setItem(PERANGKAT_ID_KEY, v); }
+    return v;
+  }catch(e){ return 'hp'; }
+}
+function namaRsvpTersimpan(){
+  try{ return localStorage.getItem(RSVP_NAMA_KEY) || ''; }catch(e){ return ''; }
+}
+function simpanNamaRsvp(v){
+  try{ localStorage.setItem(RSVP_NAMA_KEY, String(v||'').trim()); }catch(e){}
+}
+function idKehadiran(pengumumanId){ return pengumumanId + '__' + perangkatId(); }
+function kehadiranSaya(pengumumanId){
+  const id = idKehadiran(pengumumanId);
+  return (STATE.kehadiran||[]).find(k=> k && k.id === id) || null;
+}
+function daftarKehadiran(pengumumanId){
+  return (STATE.kehadiran||[]).filter(k=> k && k.pengumumanId === pengumumanId);
+}
+function ringkasKehadiran(pengumumanId){
+  const daftar = daftarKehadiran(pengumumanId);
+  const hadir = daftar.filter(k=> k.jawaban === 'hadir');
+  const tidak = daftar.filter(k=> k.jawaban === 'tidak');
+  const totalOrang = hadir.reduce((s,k)=> s + Math.max(1, Number(k.jumlah)||1), 0);
+  return { daftar, hadir, tidak, jumlahHadir: hadir.length, jumlahTidak: tidak.length, totalOrang };
+}
+function rsvpJawab(pengumumanId, jawaban, prefix){
+  const p = (STATE.pengumuman||[]).find(x=> x.id === pengumumanId);
+  if(!p || !p.acara){ toast('Acara tidak ditemukan'); return; }
+  const el = document.getElementById('rsvp-nama-' + (prefix||'') + pengumumanId);
+  let nama = el ? el.value.trim() : '';
+  if(!nama) nama = namaRsvpTersimpan();
+  if(!nama){ toast('Isi nama / KK dulu sebelum konfirmasi kehadiran'); return; }
+  simpanNamaRsvp(nama);
+  const id = idKehadiran(pengumumanId);
+  if(!Array.isArray(STATE.kehadiran)) STATE.kehadiran = [];
+  let rec = STATE.kehadiran.find(k=> k.id === id);
+  if(!rec){
+    rec = { id, pengumumanId, deviceId: perangkatId(), nama, jawaban, jumlah: 1, tgl: new Date().toISOString() };
+    STATE.kehadiran.push(rec);
+  } else {
+    rec.nama = nama;
+    rec.jawaban = jawaban;
+    rec.tgl = new Date().toISOString();
+  }
+  if(jawaban === 'hadir'){
+    if(!(Number(rec.jumlah) >= 1)) rec.jumlah = 1;
+  } else {
+    rec.jumlah = 1;
+  }
+  saveState();
+  queuePush('kehadiran','upsert', rec);
+  toast(jawaban === 'hadir'
+    ? ('Tercatat hadir' + ((Number(rec.jumlah)||1) > 1 ? (' (' + rec.jumlah + ' orang)') : ''))
+    : 'Tercatat tidak hadir');
+  safeRender();
+}
+function rsvpUbahJumlah(pengumumanId, nilai){
+  const rec = kehadiranSaya(pengumumanId);
+  if(!rec || rec.jawaban !== 'hadir'){ toast('Tekan Hadir dulu ya'); return; }
+  let n = Math.round(Number(nilai));
+  if(!n || n < 1) n = 1;
+  if(n > 99) n = 99;
+  rec.jumlah = n;
+  rec.tgl = new Date().toISOString();
+  saveState();
+  queuePush('kehadiran','upsert', rec);
+  safeRender();
+}
+function salinDaftarHadir(pengumumanId){
+  const p = (STATE.pengumuman||[]).find(x=> x.id === pengumumanId);
+  const r = ringkasKehadiran(pengumumanId);
+  if(!p || r.hadir.length === 0){ toast('Belum ada yang konfirmasi hadir'); return; }
+  const tgl = p.tanggalAcara
+    ? new Date(p.tanggalAcara + 'T00:00:00').toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'})
+    : '-';
+  const baris = r.hadir.slice()
+    .sort((a,b)=> String(a.nama||'').localeCompare(String(b.nama||'')))
+    .map((k,i)=> (i+1) + '. ' + (k.nama||'-') + ((Number(k.jumlah)||1) > 1 ? (' (' + (Number(k.jumlah)||1) + ' orang)') : ''))
+    .join('\n');
+  const teks = 'DAFTAR HADIR — ' + (p.judul || 'Acara') + '\n'
+    + tgl + (p.jamAcara ? (', pukul ' + String(p.jamAcara).replace(':','.')) : '') + '\n'
+    + 'Hadir: ' + r.jumlahHadir + ' KK (' + r.totalOrang + ' orang)\n\n'
+    + baris;
+  copyTextToClipboard(teks, 'Daftar hadir disalin');
+}
+function rsvpRingkasHTML(pengumumanId, untukAdmin){
+  const r = ringkasKehadiran(pengumumanId);
+  if(r.jumlahHadir === 0 && r.jumlahTidak === 0) return '';
+  let html = '<div style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">'
+    + '✅ ' + r.jumlahHadir + ' KK hadir' + (r.totalOrang > r.jumlahHadir ? (' (' + r.totalOrang + ' orang)') : '')
+    + ' · ❌ ' + r.jumlahTidak + ' tidak hadir</div>';
+  if(untukAdmin && r.hadir.length){
+    const nama = r.hadir.slice()
+      .sort((a,b)=> String(a.nama||'').localeCompare(String(b.nama||'')))
+      .map(k=> (k.nama||'-') + ((Number(k.jumlah)||1) > 1 ? (' (' + (Number(k.jumlah)||1) + ' orang)') : ''))
+      .join(', ');
+    html += '<div style="font-size:11.5px;color:var(--ink-soft);margin-top:2px;">Yang hadir: ' + escapeHTML(nama) + '</div>';
+    html += '<div class="swipe-actions"><button class="btn btn-outline btn-sm" onclick="salinDaftarHadir(\'' + pengumumanId + '\')">📋 Salin daftar hadir</button></div>';
+  }
+  return html;
+}
+function rsvpBoxHTML(p, prefix){
+  if(!p || !p.acara) return '';
+  prefix = prefix || 'pl-';
+  const nama = namaRsvpTersimpan();
+  const saya = kehadiranSaya(p.id);
+  const jawabSaya = saya ? saya.jawaban : '';
+  const jumlahSaya = (saya && saya.jawaban === 'hadir') ? Math.max(1, Number(saya.jumlah)||1) : 1;
+  return `
+  <div class="card" style="margin-top:10px;background:var(--paper2,#F7F5EF);" onclick="event.stopPropagation();">
+    <div style="font-weight:700;font-size:13px;margin-bottom:6px;">🗳️ Konfirmasi kehadiran</div>
+    <input id="rsvp-nama-${prefix}${p.id}" placeholder="Nama / KK" value="${escapeHTML(nama)}" onchange="simpanNamaRsvp(this.value)" style="margin-bottom:8px;">
+    <div class="btn-row">
+      <button class="btn btn-sm ${jawabSaya==='hadir' ? 'btn-primary' : 'btn-outline'}" onclick="rsvpJawab('${p.id}','hadir','${prefix}')">✅ Hadir</button>
+      <button class="btn btn-sm ${jawabSaya==='tidak' ? 'btn-primary' : 'btn-outline'}" onclick="rsvpJawab('${p.id}','tidak','${prefix}')">❌ Tidak hadir</button>
+    </div>
+    ${jawabSaya==='hadir' ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:12.5px;">
+      <span>Jumlah orang:</span>
+      <input type="number" inputmode="numeric" min="1" max="99" value="${jumlahSaya}" style="width:80px;text-align:center;padding:4px 6px;" onchange="rsvpUbahJumlah('${p.id}', this.value)">
+      <span>orang</span>
+    </div>` : ''}
+    ${rsvpRingkasHTML(p.id, CURRENT_ROLE === 'admin')}
+    ${jawabSaya ? '' : '<div style="font-size:11.5px;color:var(--ink-soft);margin-top:6px;">Belum konfirmasi — jawaban bisa diubah kapan saja.</div>'}
+  </div>`;
+}
+
 function renderAgendaTerdekat(){
   const list = getAcaraTerdekat();
   const html = list.length === 0 ? '' : `
@@ -4375,6 +4523,7 @@ function renderAgendaTerdekat(){
           <div style="font-weight:700;font-size:14px;">${escapeHTML(a.judul)}</div>
           <div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px;">${escapeHTML(formatTanggalAcara(a.waktu))} · ${escapeHTML(formatJamAcara(a.waktu))}</div>
           <div style="font-size:12px;font-weight:700;color:var(--primary-dark);margin-top:4px;">⏳ ${escapeHTML(hitungMundurAcara(a.waktu))}</div>
+          ${rsvpRingkasHTML(a.id, CURRENT_ROLE === 'admin')}
         </div>
       </div>`).join('')}`;
   const dashEl = document.getElementById('dash-agenda');
@@ -4586,6 +4735,7 @@ function renderPengumumanList(){
       </div>
       <div style="font-size:11.5px;color:var(--ink-soft);margin:2px 0 8px;">${tglIndo}</div>
       <div style="font-size:13.5px;white-space:pre-wrap;">${escapeHTML(p.isi||'')}</div>
+      ${rsvpBoxHTML(p, 'pl-')}
       ${adminActions}
     </div>`;
   }).join('');

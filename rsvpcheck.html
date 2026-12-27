@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji konfirmasi kehadiran acara</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #scratch{position:absolute;left:-9999px;top:0;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="scratch">
+  <input id="rsvp-nama-pl-p1">
+  <div id="dash-agenda"></div>
+  <div id="lap-agenda"></div>
+</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+
+(async function(){
+  let code = '', html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Bagian kode', 'hdr');
+  check('STATE punya daftar kehadiran', /kehadiran:\s*\[\]/.test(code));
+  check('jawaban kehadiran ikut sinkron (pull data.kehadiran + push)', code.indexOf('data.kehadiran') >= 0 && code.indexOf("queuePush('kehadiran'") >= 0);
+  check('kartu pengumuman acara memuat kotak konfirmasi', code.indexOf("rsvpBoxHTML(p, 'pl-')") >= 0);
+  check('Agenda Terdekat memuat ringkasan kehadiran', code.indexOf('rsvpRingkasHTML(a.id, CURRENT_ROLE') >= 0);
+
+  const a = code.indexOf('/* ---- KONFIRMASI KEHADIRAN ACARA (RSVP) ----');
+  const b = code.indexOf('function renderAgendaTerdekat(){', a);
+  if(a < 0 || b < 0){ log('Bagian RSVP tidak ditemukan (a=' + a + ', b=' + b + ')', 'bad'); return; }
+  const blok = code.slice(a, b);
+  log('Bagian RSVP: ' + blok.length + ' karakter', 'hdr');
+
+  // Bersihkan kunci lama di localStorage
+  localStorage.removeItem('rt-app-perangkat-id');
+  localStorage.removeItem('rt-app-nama-kehadiran');
+  localStorage.removeItem('rt-app-sync-queue');
+
+  let CURRENT_ROLE = 'warga';
+  const STATE = {
+    pengumuman: [
+      { id:'p1', judul:'Sarasehan Warga', isi:'Acara', acara:true, tanggalAcara:'2026-12-30', jamAcara:'19:30' },
+      { id:'p2', judul:'Info Iuran', isi:'Bukan acara' }
+    ],
+    kehadiran: []
+  };
+  function escapeHTML(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  let toastTerakhir = ''; function toast(m){ toastTerakhir = m; }
+  let urut = 0; function uid(){ return 'id-' + (++urut); }
+  let simpanCount = 0; function saveState(){ simpanCount++; }
+  let antrean = []; function queuePush(e, o, r){ antrean.push({ e, o, r }); }
+  let renderCount = 0; function safeRender(){ renderCount++; }
+  let salinan = ''; function copyTextToClipboard(t, m){ salinan = t; toastTerakhir = m; }
+  function getKasRTLedger(){ return []; }
+
+  try{
+    eval(blok);
+    check('eval bagian RSVP OK', true);
+  }catch(e){
+    check('eval bagian RSVP OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Konfirmasi hadir / tidak hadir', 'hdr');
+  check('alasan tidak double: id jawaban memuat id perangkat', idKehadiran('p1') === 'p1__' + perangkatId());
+  document.getElementById('rsvp-nama-pl-p1').value = '';
+  rsvpJawab('p1','hadir','pl-');
+  check('nama kosong ditolak dulu', STATE.kehadiran.length === 0 && toastTerakhir.indexOf('nama') >= 0);
+
+  document.getElementById('rsvp-nama-pl-p1').value = 'Pak Sunardi';
+  rsvpJawab('p1','hadir','pl-');
+  check('warga menekan Hadir → tersimpan', STATE.kehadiran.length === 1 && STATE.kehadiran[0].jawaban === 'hadir');
+  check('jawaban dicatat per HP (ada deviceId)', STATE.kehadiran[0].deviceId === perangkatId() && STATE.kehadiran[0].pengumumanId === 'p1');
+  check('nama disimpan di HP untuk berikutnya', namaRsvpTersimpan() === 'Pak Sunardi');
+  check('jawaban dikirim ke sinkron', antrean.some(x=> x.e === 'kehadiran' && x.o === 'upsert' && x.r.id === STATE.kehadiran[0].id));
+  check('tampilan diperbarui setelah menjawab', simpanCount >= 1 && renderCount >= 1);
+
+  rsvpUbahJumlah('p1', '4');
+  check('jumlah orang bisa diubah (4 orang)', STATE.kehadiran[0].jumlah === 4);
+  rsvpUbahJumlah('p1', '0');
+  check('jumlah minimal 1', STATE.kehadiran[0].jumlah === 1);
+  rsvpUbahJumlah('p1', '3');
+
+  rsvpJawab('p1','tidak','pl-');
+  check('jawaban bisa diubah jadi Tidak hadir (tetap 1 catatan)', STATE.kehadiran.length === 1 && STATE.kehadiran[0].jawaban === 'tidak' && STATE.kehadiran[0].jumlah === 1);
+
+  // Jawaban dari HP warga lain (seolah hasil sinkron)
+  STATE.kehadiran.push({ id:'p1__hp-lain-1', pengumumanId:'p1', deviceId:'hp-lain-1', nama:'Bu Sri', jawaban:'hadir', jumlah:2, tgl:new Date().toISOString() });
+  STATE.kehadiran.push({ id:'p1__hp-lain-2', pengumumanId:'p1', deviceId:'hp-lain-2', nama:'Pak Manto', jawaban:'hadir', jumlah:1, tgl:new Date().toISOString() });
+  STATE.kehadiran.push({ id:'p1__hp-lain-3', pengumumanId:'p1', deviceId:'hp-lain-3', nama:'Pak Budi', jawaban:'tidak', jumlah:1, tgl:new Date().toISOString() });
+
+  const r = ringkasKehadiran('p1');
+  check('jumlah hadir dihitung dari semua HP (2 KK hadir, 3 orang)', r.jumlahHadir === 2 && r.totalOrang === 3);
+  check('jumlah tidak hadir ikut dihitung (2)', r.jumlahTidak === 2);
+
+  log('', null);
+  log('== Tampilan pengurus & warga', 'hdr');
+  CURRENT_ROLE = 'admin';
+  const ringkasAdmin = rsvpRingkasHTML('p1', true);
+  check('pengurus melihat jumlah & nama yang hadir', ringkasAdmin.indexOf('2 KK hadir') >= 0 && ringkasAdmin.indexOf('Bu Sri (2 orang)') >= 0 && ringkasAdmin.indexOf('Pak Manto') >= 0);
+  check('pengurus punya tombol Salin daftar hadir', ringkasAdmin.indexOf('salinDaftarHadir(\'p1\')') >= 0);
+  CURRENT_ROLE = 'warga';
+  const ringkasWarga = rsvpRingkasHTML('p1', false);
+  check('warga melihat jumlah tanpa daftar nama', ringkasWarga.indexOf('2 KK hadir') >= 0 && ringkasWarga.indexOf('Bu Sri') < 0);
+
+  salinDaftarHadir('p1');
+  check('salin daftar hadir berisi nama, jumlah KK & orang',
+        salinan.indexOf('DAFTAR HADIR — Sarasehan Warga') >= 0 &&
+        salinan.indexOf('Hadir: 2 KK (3 orang)') >= 0 &&
+        salinan.indexOf('1. Bu Sri (2 orang)') >= 0 &&
+        salinan.indexOf('2. Pak Manto') >= 0);
+
+  const kotak = rsvpBoxHTML(STATE.pengumuman[0], 'pl-');
+  check('kotak konfirmasi memuat tombol Hadir & Tidak hadir', kotak.indexOf('✅ Hadir') >= 0 && kotak.indexOf('❌ Tidak hadir') >= 0);
+  check('kotak konfirmasi mengisi nama yang tersimpan', kotak.indexOf('value="Pak Sunardi"') >= 0);
+  check('pengumuman bukan acara tidak diberi kotak konfirmasi', rsvpBoxHTML(STATE.pengumuman[1], 'pl-') === '');
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>
