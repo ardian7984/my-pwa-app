@@ -153,8 +153,11 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   NotificationStub.requestPermission = function(){ diminta++; NotificationStub.permission = 'granted'; return Promise.resolve('granted'); };
   window.Notification = NotificationStub;
 
-  localStorage.removeItem(NOTIF_DIPINTA_KEY);
-  localStorage.removeItem(PENGUMUMAN_NOTIFIED_KEY);
+  // Kunci localStorage (nilai const di dalam eval tidak terlihat dari luar).
+  const KUNCI_DIPINTA = 'rt-app-notif-dipinta';
+  const KUNCI_TERKIRIM = 'rt-app-pengumuman-notified';
+  localStorage.removeItem(KUNCI_DIPINTA);
+  localStorage.removeItem(KUNCI_TERKIRIM);
   await mintaIzinNotifikasiSekali();
   check('izin notifikasi diminta sekali saat aplikasi dibuka', diminta === 1 && NotificationStub.permission === 'granted');
   await mintaIzinNotifikasiSekali();
