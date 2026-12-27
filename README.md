@@ -83,6 +83,21 @@ jadi bisa dicetak, jadi PDF, atau dijadikan Word — bukan hanya teks WA.
 Pengumuman, Data Keluarga, Laporan Keuangan (PDF/Excel/Word), Pengaturan RT,
 dan Keluar.
 
+## Notifikasi pengumuman & agenda terdekat
+
+- **Izin notifikasi** diminta sekali saat aplikasi dibuka (di iPhone bisa
+  diminta pada sentuhan pertama layar karena Safari mensyaratkan sentuhan).
+- Setiap pengumuman baru dari pengurus memunculkan **notifikasi HP** warga
+  (lewat Service Worker / Android di dalam APK). Pengumuman yang sudah pernah
+  dibunyikan dicatat supaya tidak dobel.
+- Pengurus bisa menandai pengumuman sebagai **acara** (tanggal & jam). Acara
+  yang belum lewat tampil di **Agenda terdekat** di Beranda (dan halaman
+  Laporan untuk akun warga) berisi nama acara, tanggal, jam, dan **hitung
+  mundur** ("3 hari 2 jam lagi", "Sedang berlangsung", dst.).
+- Service worker juga menangani event **push** dan klik notifikasi, sehingga
+  bila server Web Push tersedia, pengumuman tetap berbunyi walau aplikasi
+  tertutup. Langganan push dibuat otomatis bila browser mendukung.
+
 ## Scan Kartu Keluarga
 
 Pembacaan KK dibuat berlapis, karena KK adalah dokumen paling sulit dibaca

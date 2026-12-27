@@ -2,6 +2,10 @@ package id.rt01.kepek;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -11,6 +15,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.Log;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -266,6 +271,46 @@ public class MainActivity extends Activity {
                 // tidak perlu apa-apa
             }
             return "";
+        }
+
+        /* Notifikasi pengumuman dari halaman web (Notification API tidak ada di
+         * WebView) — ditampilkan sebagai notifikasi Android biasa. */
+        @JavascriptInterface
+        public void notifikasi(final String judul, final String isi) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                        if (nm == null) return;
+                        String kanal = "pengumuman";
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            NotificationChannel ch = new NotificationChannel(
+                                    kanal, "Pengumuman RT", NotificationManager.IMPORTANCE_HIGH);
+                            ch.setDescription("Pengumuman dan agenda dari pengurus RT");
+                            nm.createNotificationChannel(ch);
+                        }
+                        Intent buka = new Intent(MainActivity.this, MainActivity.class);
+                        buka.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        int flag = PendingIntent.FLAG_UPDATE_CURRENT;
+                        if (Build.VERSION.SDK_INT >= 23) flag |= PendingIntent.FLAG_IMMUTABLE;
+                        PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 1, buka, flag);
+                        Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
+                                ? new Notification.Builder(MainActivity.this, kanal)
+                                : new Notification.Builder(MainActivity.this);
+                        String teks = isi == null ? "" : isi;
+                        b.setSmallIcon(android.R.drawable.ic_dialog_info)
+                                .setContentTitle(judul == null ? "Pengumuman" : judul)
+                                .setContentText(teks)
+                                .setStyle(new Notification.BigTextStyle().bigText(teks))
+                                .setAutoCancel(true)
+                                .setContentIntent(pi);
+                        nm.notify((int) (System.currentTimeMillis() % 100000), b.build());
+                    } catch (Exception e) {
+                        Log.w("AplikasiRT", "notifikasi gagal", e);
+                    }
+                }
+            });
         }
     }
 

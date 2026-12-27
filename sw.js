@@ -3,7 +3,7 @@
    perubahan kode ke GitHub. Ini yang memicu HP pengguna membuang cache
    lama dan mengambil file baru.
    ===================================================================== */
-const CACHE_NAME = 'aplikasi-rt-cache-v39';
+const CACHE_NAME = 'aplikasi-rt-cache-v40';
 
 const APP_SHELL = [
   './index.html',
@@ -81,4 +81,37 @@ self.addEventListener('fetch', (event) => {
 // Dipakai oleh index.html untuk memaksa SW baru langsung aktif.
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
+
+// Klik notifikasi pengumuman: buka/fokuskan aplikasi.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if ('focus' in c) return c.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow('./index.html');
+    })
+  );
+});
+
+// Web Push: bila server push tersedia, notifikasi pengumuman tetap muncul
+// walau aplikasi sedang tertutup.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  const judul = data.title || '📢 Pengumuman';
+  const opsi = {
+    body: data.body || '',
+    icon: 'icon-192.png',
+    badge: 'icon-192.png',
+    tag: data.tag || 'pengumuman',
+    data: { url: data.url || './index.html' }
+  };
+  event.waitUntil(self.registration.showNotification(judul, opsi));
 });

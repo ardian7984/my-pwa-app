@@ -552,6 +552,7 @@
   <!-- DASHBOARD -->
   <div class="view" id="view-dashboard">
     <div id="dash-pengumuman-banner"></div>
+    <div id="dash-agenda"></div>
 
     <div class="hero-card">
       <div class="hero-label">💰 Kas RT</div>
@@ -662,6 +663,7 @@
   <!-- LAPORAN WARGA (khusus akun Warga: data KK & golongan darah saja, NIK disamarkan) -->
   <div class="view hidden" id="view-laporan">
     <div id="lap-pengumuman-banner"></div>
+    <div id="lap-agenda"></div>
     <div class="card" style="background:var(--primary-tint);margin-bottom:14px;">
       <div style="font-size:12.5px;color:var(--primary-dark);line-height:1.5;">
         🔒 Nomor NIK ditampilkan sebagian saja (6 digit depan) untuk menjaga privasi warga.
@@ -1129,7 +1131,23 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <input id="pg-judul" placeholder="cth. Sarasehan Warga / Car Free Day">
     <label>Isi pengumuman</label>
     <textarea id="pg-isi" placeholder="Tulis detail pengumuman di sini... (tanggal, jam, tempat, dll)" style="min-height:110px;"></textarea>
-    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:8px;">🔔 Setelah disimpan, semua warga akan melihat notifikasi pengumuman baru di halaman depan aplikasi mereka.</div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-weight:600;">
+      <input type="checkbox" id="pg-acara" onchange="togglePengumumanAcara()" style="width:auto;margin:0;">
+      📅 Jadikan acara (tampil di Agenda Terdekat Beranda)
+    </label>
+    <div id="pg-acara-fields" class="hidden" style="margin-top:8px;">
+      <div style="display:flex;gap:8px;">
+        <div style="flex:1;">
+          <label>Tanggal acara</label>
+          <input type="date" id="pg-acara-tanggal">
+        </div>
+        <div style="flex:1;">
+          <label>Jam acara</label>
+          <input type="time" id="pg-acara-jam">
+        </div>
+      </div>
+    </div>
+    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:8px;">🔔 Setelah disimpan, HP warga yang mengizinkan notifikasi akan menerima notifikasi pengumuman baru ini.</div>
     <div style="margin-top:20px;">
       <button class="btn btn-primary" onclick="simpanPengumuman()">Simpan pengumuman</button>
     </div>
@@ -1872,6 +1890,8 @@ function resetSyncConfigDefault(){
 window.addEventListener('online', ()=>flushSyncQueue());
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') pullFromServer(true); });
 setInterval(()=>pullFromServer(true), 25000);
+// Hitung mundur agenda terdekat ikut diperbarui berkala (walau sedang offline).
+setInterval(()=>{ if(document.visibilityState === 'visible') renderAgendaTerdekat(); }, 30000);
 
 /* Cegah render ulang daftar (Surat/Undangan/Warga/dll) terjadi TEPAT saat jari
    masih menyentuh layar. Tanpa ini, sinkronisasi otomatis di latar belakang bisa
@@ -3969,6 +3989,7 @@ function renderGolDarahList(){
 /* ============ DASHBOARD ============ */
 function renderDashboard(){
   renderPengumumanBanner();
+  renderAgendaTerdekat();
   const mk = monthKey(new Date());
   const lunasCount = STATE.warga.filter(w=>isLunas(w.id, mk)).length;
   const total = STATE.warga.length;
@@ -4052,6 +4073,206 @@ function getUnreadPengumuman(){
   return sortedPengumuman().filter(p=>!readIds.includes(p.id));
 }
 
+/* ---- AGENDA TERDEKAT (pengumuman yang ditandai acara) ----
+   Pengurus bisa menandai sebuah pengumuman sebagai acara dengan tanggal & jam.
+   Acara yang belum lewat (dan yang sedang berlangsung) ditampilkan di Beranda
+   warga & pengurus, lengkap dengan hitung mundurnya. */
+function togglePengumumanAcara(){
+  const aktif = document.getElementById('pg-acara') && document.getElementById('pg-acara').checked;
+  const box = document.getElementById('pg-acara-fields');
+  if(box) box.classList.toggle('hidden', !aktif);
+}
+function acaraDariPengumuman(p){
+  if(!p || !p.acara || !p.tanggalAcara) return null;
+  const jam = /^\d{2}:\d{2}$/.test(p.jamAcara || '') ? p.jamAcara : '00:00';
+  const waktu = new Date(p.tanggalAcara + 'T' + jam + ':00');
+  if(isNaN(waktu.getTime())) return null;
+  return { id:p.id, judul:p.judul || 'Acara', isi:p.isi || '', waktu: waktu, jam: jam };
+}
+function formatTanggalAcara(waktu){
+  return waktu.toLocaleDateString('id-ID', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+}
+function formatJamAcara(waktu){
+  const s = waktu.toLocaleTimeString('id-ID', { hour:'2-digit', minute:'2-digit' });
+  return s.replace(':', '.') + ' WIB';
+}
+function hitungMundurAcara(waktu){
+  const selisih = waktu.getTime() - Date.now();
+  if(selisih <= 0){
+    // Acara yang baru mulai masih ditampilkan sebagai "sedang berlangsung" 4 jam.
+    return selisih > -4 * 3600 * 1000 ? 'Sedang berlangsung' : 'Selesai';
+  }
+  const menit = Math.round(selisih / 60000);
+  if(menit < 1) return 'Sebentar lagi';
+  if(menit < 60) return menit + ' menit lagi';
+  const jam = Math.floor(menit / 60);
+  const sisaMenit = menit % 60;
+  if(jam < 24) return jam + ' jam' + (sisaMenit ? (' ' + sisaMenit + ' menit') : '') + ' lagi';
+  const hari = Math.floor(jam / 24);
+  const sisaJam = jam % 24;
+  return hari + ' hari' + (sisaJam ? (' ' + sisaJam + ' jam') : '') + ' lagi';
+}
+function getAcaraTerdekat(){
+  const batasLalu = Date.now() - 4 * 3600 * 1000;
+  return (STATE.pengumuman || [])
+    .map(acaraDariPengumuman)
+    .filter(a=> a && a.waktu.getTime() > batasLalu)
+    .sort((a, b)=> a.waktu - b.waktu)
+    .slice(0, 10);
+}
+function renderAgendaTerdekat(){
+  const list = getAcaraTerdekat();
+  const html = list.length === 0 ? '' : `
+    <div class="section-title">📅 Agenda terdekat</div>
+    ${list.map(a=>`
+      <div class="card" style="margin-bottom:10px;display:flex;gap:12px;align-items:flex-start;">
+        <div style="font-size:22px;line-height:1.1;">🗓️</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:14px;">${escapeHTML(a.judul)}</div>
+          <div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px;">${escapeHTML(formatTanggalAcara(a.waktu))} · ${escapeHTML(formatJamAcara(a.waktu))}</div>
+          <div style="font-size:12px;font-weight:700;color:var(--primary-dark);margin-top:4px;">⏳ ${escapeHTML(hitungMundurAcara(a.waktu))}</div>
+        </div>
+      </div>`).join('')}`;
+  const dashEl = document.getElementById('dash-agenda');
+  const lapEl = document.getElementById('lap-agenda');
+  if(dashEl) dashEl.innerHTML = html;
+  if(lapEl) lapEl.innerHTML = html;
+}
+
+/* ---- NOTIFIKASI PENGUMUMAN ----
+   Izin notifikasi diminta SEKALI saat aplikasi dibuka. Setiap pengumuman baru
+   dari pengurus memunculkan notifikasi HP (lewat Service Worker bila ada, atau
+   jembatan Android di dalam APK). Bila server Web Push tersedia, service worker
+   juga menampilkan notifikasi dari event 'push' walau aplikasi tertutup. */
+const PENGUMUMAN_NOTIFIED_KEY = 'rt-app-pengumuman-notified';
+const NOTIF_DIPINTA_KEY = 'rt-app-notif-dipinta';
+function notifAndroidBridge(){
+  return (window.AndroidRT && typeof window.AndroidRT.notifikasi === 'function') ? window.AndroidRT : null;
+}
+function notifDidukung(){
+  return !!(notifAndroidBridge() || ('Notification' in window));
+}
+function izinNotif(){
+  if(notifAndroidBridge()) return 'granted';
+  if(!('Notification' in window)) return 'none';
+  return Notification.permission;
+}
+function loadPengumumanTerkirim(){
+  try{
+    const raw = localStorage.getItem(PENGUMUMAN_NOTIFIED_KEY);
+    return raw ? (JSON.parse(raw) || []) : null;
+  }catch(e){ return null; }
+}
+function savePengumumanTerkirim(ids){
+  try{ localStorage.setItem(PENGUMUMAN_NOTIFIED_KEY, JSON.stringify(ids.slice(-300))); }catch(e){}
+}
+function tandaiPengumumanTerkirim(id){
+  const ids = loadPengumumanTerkirim() || [];
+  if(!ids.includes(id)){ ids.push(id); savePengumumanTerkirim(ids); }
+}
+async function tampilkanNotifikasi(judul, isi, tag){
+  try{
+    const br = notifAndroidBridge();
+    if(br){
+      br.notifikasi(String(judul || 'Pengumuman'), String(isi || ''));
+      return true;
+    }
+    if(izinNotif() !== 'granted') return false;
+    const opsi = {
+      body: String(isi || ''),
+      tag: tag || 'pengumuman',
+      icon: 'icon-192.png',
+      badge: 'icon-192.png',
+      data: { url: './index.html' }
+    };
+    if('serviceWorker' in navigator){
+      const reg = await navigator.serviceWorker.getRegistration();
+      if(reg && typeof reg.showNotification === 'function'){
+        await reg.showNotification(String(judul || 'Pengumuman'), opsi);
+        return true;
+      }
+    }
+    new Notification(String(judul || 'Pengumuman'), opsi);
+    return true;
+  }catch(e){
+    console.warn('Gagal menampilkan notifikasi', e);
+    return false;
+  }
+}
+async function mintaIzinNotifikasiSekali(){
+  if(!notifDidukung()) return;
+  if(notifAndroidBridge()) return; // izin notifikasi Android diatur oleh APK
+  if(!('Notification' in window)) return;
+  if(Notification.permission !== 'default') return;
+  if(localStorage.getItem(NOTIF_DIPINTA_KEY) === '1') return;
+  try{
+    const hasil = await Notification.requestPermission();
+    localStorage.setItem(NOTIF_DIPINTA_KEY, '1');
+    if(hasil === 'granted') siapkanLanggananPush();
+  }catch(e){
+    // Di iPhone, permintaan izin di luar sentuhan pengguna bisa ditolak Safari —
+    // coba sekali lagi saat layar pertama kali disentuh.
+    console.log('Izin notifikasi ditunda sampai layar disentuh:', e);
+    tundaIzinNotifikasiSaatSentuh();
+  }
+}
+let izinNotifTertunda = false;
+function tundaIzinNotifikasiSaatSentuh(){
+  if(izinNotifTertunda) return;
+  izinNotifTertunda = true;
+  const coba = async ()=>{
+    document.removeEventListener('touchend', coba, true);
+    document.removeEventListener('click', coba, true);
+    izinNotifTertunda = false;
+    if(!('Notification' in window) || Notification.permission !== 'default') return;
+    try{
+      const hasil = await Notification.requestPermission();
+      localStorage.setItem(NOTIF_DIPINTA_KEY, '1');
+      if(hasil === 'granted') siapkanLanggananPush();
+    }catch(e){}
+  };
+  document.addEventListener('touchend', coba, true);
+  document.addEventListener('click', coba, true);
+}
+/* Langganan Web Push (best-effort): bila browser & server push mendukung,
+   langganan disimpan supaya server bisa mengirim notifikasi walau app tertutup. */
+async function siapkanLanggananPush(){
+  try{
+    if(!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    const reg = await navigator.serviceWorker.ready;
+    if(!reg || !reg.pushManager) return;
+    const sudah = await reg.pushManager.getSubscription();
+    const langganan = sudah || await reg.pushManager.subscribe({ userVisibleOnly: true });
+    try{ localStorage.setItem('rt-app-push-langganan', JSON.stringify(langganan)); }catch(e){}
+  }catch(e){
+    console.log('Langganan push belum bisa dibuat:', e);
+  }
+}
+function cekPengumumanUntukNotifikasi(){
+  const list = (STATE.pengumuman || []).filter(p=> p && p.id);
+  const dikenal = loadPengumumanTerkirim();
+  if(dikenal === null){
+    // Pertama kali fitur ini ada di HP ini: pengumuman lama tidak dibunyikan
+    // beruntun, cukup dicatat supaya hanya yang benar-benar baru yang berbunyi.
+    savePengumumanTerkirim(list.map(p=> p.id));
+    return;
+  }
+  const baru = list.filter(p=> !dikenal.includes(p.id));
+  if(baru.length === 0) return;
+  baru.sort((a, b)=> new Date(a.tgl || 0) - new Date(b.tgl || 0));
+  baru.forEach(p=>{
+    if(izinNotif() === 'granted'){
+      const acara = acaraDariPengumuman(p);
+      let isi = p.isi || '';
+      if(acara){
+        isi = '📅 ' + formatTanggalAcara(acara.waktu) + ', ' + formatJamAcara(acara.waktu) + '\n' + isi;
+      }
+      tampilkanNotifikasi('📢 ' + (p.judul || 'Pengumuman baru'), isi.slice(0, 200), 'pengumuman-' + p.id);
+    }
+    tandaiPengumumanTerkirim(p.id);
+  });
+}
+
 function updatePengumumanBadge(){
   const badge = document.getElementById('pengumuman-badge');
   if(!badge) return;
@@ -4086,6 +4307,8 @@ function renderPengumumanBanner(){
 // mengikuti data pengumuman terbaru, termasuk yang baru saja masuk dari HP lain.
 function checkPengumumanBaru(){
   renderPengumumanBanner();
+  renderAgendaTerdekat();
+  cekPengumumanUntukNotifikasi();
 }
 
 function renderPengumumanList(){
@@ -4140,6 +4363,10 @@ function openBuatPengumuman(){
   document.getElementById('sheet-pengumuman-title').textContent = 'Buat pengumuman';
   document.getElementById('pg-judul').value = '';
   document.getElementById('pg-isi').value = '';
+  document.getElementById('pg-acara').checked = false;
+  document.getElementById('pg-acara-tanggal').value = '';
+  document.getElementById('pg-acara-jam').value = '';
+  togglePengumumanAcara();
   openSheet('sheet-buat-pengumuman');
 }
 function editPengumuman(id){
@@ -4149,6 +4376,10 @@ function editPengumuman(id){
   document.getElementById('sheet-pengumuman-title').textContent = 'Edit pengumuman';
   document.getElementById('pg-judul').value = p.judul || '';
   document.getElementById('pg-isi').value = p.isi || '';
+  document.getElementById('pg-acara').checked = !!p.acara;
+  document.getElementById('pg-acara-tanggal').value = p.tanggalAcara || '';
+  document.getElementById('pg-acara-jam').value = p.jamAcara || '';
+  togglePengumumanAcara();
   closeSheet('sheet-pengumuman');
   openSheet('sheet-buat-pengumuman');
 }
@@ -4157,16 +4388,28 @@ function simpanPengumuman(){
   const isi = document.getElementById('pg-isi').value.trim();
   if(!judul){ toast('Isi judul pengumuman dulu'); return; }
   if(!isi){ toast('Isi pengumuman dulu'); return; }
+  const acara = !!document.getElementById('pg-acara').checked;
+  const tanggalAcara = document.getElementById('pg-acara-tanggal').value;
+  const jamAcara = document.getElementById('pg-acara-jam').value;
+  if(acara){
+    if(!tanggalAcara){ toast('Isi tanggal acara dulu'); return; }
+    if(!jamAcara){ toast('Isi jam acara dulu'); return; }
+  }
+  const fieldsAcara = acara
+    ? { acara:true, tanggalAcara, jamAcara }
+    : { acara:false, tanggalAcara:'', jamAcara:'' };
   let record;
   if(editingPengumumanId){
     record = (STATE.pengumuman||[]).find(x=>x.id===editingPengumumanId);
-    Object.assign(record, { judul, isi });
+    Object.assign(record, { judul, isi }, fieldsAcara);
   } else {
-    record = { id: uid(), tgl: new Date().toISOString(), judul, isi, pengirim: STATE.profil.ketua||'Pengurus' };
+    record = { id: uid(), tgl: new Date().toISOString(), judul, isi, pengirim: STATE.profil.ketua||'Pengurus', ...fieldsAcara };
     if(!STATE.pengumuman) STATE.pengumuman = [];
     STATE.pengumuman.unshift(record);
     // Pengumuman baru dianggap "sudah dibaca" oleh pembuatnya sendiri di HP ini.
     markPengumumanRead(record.id);
+    // Jangan bunyikan notifikasi di HP pembuatnya sendiri.
+    tandaiPengumumanTerkirim(record.id);
   }
   saveState();
   queuePush('pengumuman','upsert', record);
@@ -6664,6 +6907,8 @@ function startApp(){
   applyRoleUI();
   loadState();
   pullFromServer(true);
+  mintaIzinNotifikasiSekali();
+  cekPengumumanUntukNotifikasi();
 }
 
 function initAuth(){
@@ -6694,6 +6939,7 @@ function maskNIK(nik){
 
 function renderLaporanWarga(){
   renderPengumumanBanner();
+  renderAgendaTerdekat();
   const elList = document.getElementById('laporan-list');
   if(!elList) return;
   const q = (document.getElementById('lap-search').value||'').trim().toLowerCase();

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji notifikasi &amp; agenda terdekat</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #dash-agenda,#lap-agenda{margin-top:10px;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="dash-agenda"></div>
+<div id="lap-agenda"></div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+
+(async function(){
+  let code = '';
+  let html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  // Bagian HTML yang harus ada
+  log('', null);
+  log('== Bagian halaman', 'hdr');
+  check('wadah #dash-agenda ada di Beranda', html.indexOf('id="dash-agenda"') >= 0);
+  check('wadah #lap-agenda ada di halaman warga', html.indexOf('id="lap-agenda"') >= 0);
+  check('centang "Jadikan acara" di formulir pengumuman', html.indexOf('id="pg-acara"') >= 0);
+  check('isian tanggal acara', html.indexOf('id="pg-acara-tanggal"') >= 0);
+  check('isian jam acara', html.indexOf('id="pg-acara-jam"') >= 0);
+
+  // sw.js: penangan push & klik notifikasi
+  try{
+    const swRes = await fetch('sw.js?r=' + Date.now(), { cache:'reload' });
+    const sw = await swRes.text();
+    log('', null);
+    log('== Service worker', 'hdr');
+    check('penangan event push ada', /addEventListener\(\s*'push'/.test(sw));
+    check('penangan notificationclick ada', /addEventListener\(\s*'notificationclick'/.test(sw));
+    check('showNotification di push handler', /showNotification/.test(sw));
+  }catch(e){
+    log('GAGAL mengambil sw.js: ' + e.message, 'bad');
+  }
+
+  // Jalankan bagian pengumuman (agenda + notifikasi) dari index.html
+  const startMark = '/* ---- AGENDA TERDEKAT';
+  const endMark = '/* ============ SURAT ============ */';
+  const a = code.indexOf(startMark);
+  const b = code.indexOf(endMark, a);
+  if(a < 0 || b < 0){
+    log('Bagian agenda/notifikasi tidak ditemukan (a=' + a + ', b=' + b + ')', 'bad');
+    return;
+  }
+  const blok = code.slice(a, b);
+  log('', null);
+  log('Bagian agenda & notifikasi: ' + blok.length + ' karakter', 'hdr');
+
+  const STATE = { pengumuman: [], profil:{ namaSingkat:'RT 01', ketua:'KUSWANDI' } };
+  function escapeHTML(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function toast(m){ console.log('toast:', m); }
+  function openWA(u){ console.log('openWA:', u); }
+  function confirm(){ return true; }
+  window.AndroidRT = undefined;
+  try{
+    eval(blok);
+    check('eval bagian agenda & notifikasi OK', true);
+  }catch(e){
+    check('eval bagian agenda & notifikasi OK (' + e.message + ')', false);
+    return;
+  }
+
+  // ---------- Uji hitung mundur ----------
+  log('', null);
+  log('== Hitung mundur', 'hdr');
+  const skr = Date.now();
+  check('3 hari lagi: "' + hitungMundurAcara(new Date(skr + 3*24*3600*1000 + 2*3600*1000)) + '"',
+        hitungMundurAcara(new Date(skr + 3*24*3600*1000 + 2*3600*1000)).startsWith('3 hari'));
+  check('2 jam lagi: "' + hitungMundurAcara(new Date(skr + 2*3600*1000)) + '"',
+        hitungMundurAcara(new Date(skr + 2*3600*1000)).includes('jam') && hitungMundurAcara(new Date(skr + 2*3600*1000)).includes('lagi'));
+  check('45 menit lagi: "' + hitungMundurAcara(new Date(skr + 45*60000)) + '"',
+        hitungMundurAcara(new Date(skr + 45*60000)).includes('menit'));
+  check('sedang berlangsung (mulai 30 menit lalu)',
+        hitungMundurAcara(new Date(skr - 30*60000)) === 'Sedang berlangsung');
+
+  // ---------- Uji agenda terdekat ----------
+  log('', null);
+  log('== Agenda terdekat', 'hdr');
+  function ymd(d){
+    const p = n => String(n).padStart(2,'0');
+    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate());
+  }
+  const d3 = new Date(skr + 3*24*3600*1000);
+  const d2hou = new Date(skr + 2*3600*1000);
+  const dlalu = new Date(skr - 2*24*3600*1000);
+  const djalan = new Date(skr - 30*60000);
+  const hhmm = d => String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+
+  STATE.pengumuman = [
+    { id:'p-lama', tgl:new Date(skr - 86400000).toISOString(), judul:'Kerja Bakti Minggu Lalu', isi:'sudah lewat', acara:true, tanggalAcara:ymd(dlalu), jamAcara:'08:00' },
+    { id:'p-biasa', tgl:new Date(skr - 3600000).toISOString(), judul:'Info Iuran', isi:'bukan acara' },
+    { id:'p-3hari', tgl:new Date(skr - 1000).toISOString(), judul:'Sarasehan Warga', isi:'Acara rutin', acara:true, tanggalAcara:ymd(d3), jamAcara:hhmm(d3) },
+    { id:'p-2jam', tgl:new Date(skr - 2000).toISOString(), judul:'Rapat Pengurus', isi:'Rapat', acara:true, tanggalAcara:ymd(d2hou), jamAcara:hhmm(d2hou) },
+    { id:'p-jalan', tgl:new Date(skr - 3000).toISOString(), judul:'Kerja Bakti Hari Ini', isi:'Sedang jalan', acara:true, tanggalAcara:ymd(djalan), jamAcara:hhmm(djalan) }
+  ];
+
+  const acara = getAcaraTerdekat();
+  const urutan = acara.map(x=>x.id);
+  check('acara terdekat = 3 (yang lewat & bukan acara tidak ikut): [' + urutan.join(', ') + ']',
+        acara.length === 3 && urutan.indexOf('p-lama') < 0 && urutan.indexOf('p-biasa') < 0);
+  check('urutan dari yang paling dekat', urutan[0] !== 'p-3hari' && urutan.indexOf('p-2jam') === 1);
+
+  renderAgendaTerdekat();
+  const dashHtml = document.getElementById('dash-agenda').innerHTML;
+  const lapHtml = document.getElementById('lap-agenda').innerHTML;
+  check('daftar agenda tampil di Beranda', dashHtml.indexOf('Agenda terdekat') >= 0);
+  check('daftar agenda tampil di halaman warga', lapHtml.indexOf('Agenda terdekat') >= 0);
+  check('nama acara ikut tampil', dashHtml.indexOf('Sarasehan Warga') >= 0);
+  check('tanggal & jam ikut tampil', dashHtml.indexOf('·') >= 0 && dashHtml.indexOf('WIB') >= 0);
+  check('hitung mundur ikut tampil', dashHtml.indexOf('lagi') >= 0 || dashHtml.indexOf('Sedang berlangsung') >= 0);
+
+  // ---------- Uji notifikasi ----------
+  log('', null);
+  log('== Notifikasi pengumuman', 'hdr');
+  let diminta = 0;
+  function NotificationStub(judul, opsi){ NotificationStub.dibuat.push({judul, opsi}); }
+  NotificationStub.permission = 'default';
+  NotificationStub.dibuat = [];
+  NotificationStub.requestPermission = function(){ diminta++; NotificationStub.permission = 'granted'; return Promise.resolve('granted'); };
+  window.Notification = NotificationStub;
+
+  localStorage.removeItem(NOTIF_DIPINTA_KEY);
+  localStorage.removeItem(PENGUMUMAN_NOTIFIED_KEY);
+  await mintaIzinNotifikasiSekali();
+  check('izin notifikasi diminta sekali saat aplikasi dibuka', diminta === 1 && NotificationStub.permission === 'granted');
+  await mintaIzinNotifikasiSekali();
+  check('permintaan izin tidak diulang (' + diminta + ')', diminta === 1);
+
+  // Pertama kali: pengumuman lama hanya dicatat, tidak dibunyikan
+  let terkirim = [];
+  const asliTampilkan = tampilkanNotifikasi;
+  tampilkanNotifikasi = async (judul, isi, tag)=>{ terkirim.push({judul, isi, tag}); return true; };
+  cekPengumumanUntukNotifikasi();
+  check('pertama kali: pengumuman lama tidak dibunyikan', terkirim.length === 0 && (loadPengumumanTerkirim()||[]).length === STATE.pengumuman.length);
+
+  // Ada pengumuman baru dari pengurus (acara) → harus bunyi 1x
+  STATE.pengumuman.unshift({
+    id:'p-baru', tgl:new Date().toISOString(), judul:'Pengajian Akbar', isi:'Di masjid, bawa tikar',
+    pengirim:'KUSWANDI', acara:true, tanggalAcara:ymd(d3), jamAcara:'19:30'
+  });
+  cekPengumumanUntukNotifikasi();
+  check('pengumuman baru memunculkan notifikasi', terkirim.length === 1);
+  check('judul notifikasi: "' + (terkirim[0] ? terkirim[0].judul : '') + '"',
+        terkirim.length === 1 && terkirim[0].judul.indexOf('Pengajian Akbar') >= 0);
+  check('isi notifikasi memuat acara & tanggal', terkirim.length === 1 &&
+        terkirim[0].isi.indexOf('19.30 WIB') >= 0 && terkirim[0].isi.indexOf('bawa tikar') >= 0);
+  cekPengumumanUntukNotifikasi();
+  check('notifikasi tidak dobel untuk pengumuman yang sama', terkirim.length === 1);
+
+  // Pemilik membuat pengumuman sendiri → tidak bunkur di HP sendiri
+  const idSendiri = 'p-sendiri';
+  STATE.pengumuman.unshift({ id:idSendiri, tgl:new Date().toISOString(), judul:'Dari HP Sendiri', isi:'x' });
+  tandaiPengumumanTerkirim(idSendiri);
+  cekPengumumanUntukNotifikasi();
+  check('pengumuman buatan sendiri tidak bunyi di HP sendiri', terkirim.length === 1);
+
+  // APK Android: notifikasi lewat jembatan AndroidRT
+  let jembatan = [];
+  window.AndroidRT = { notifikasi: (j, i)=>{ jembatan.push({j, i}); } };
+  try{
+    await tampilkanNotifikasi('📢 Uji APK', 'Isi uji', 'tag');
+    check('APK Android: notifikasi dikirim lewat jembatan AndroidRT', jembatan.length === 1 && jembatan[0].j.indexOf('Uji APK') >= 0);
+  }catch(e){
+    check('APK Android: notifikasi lewat jembatan AndroidRT (' + e.message + ')', false);
+  }
+  window.AndroidRT = undefined;
+  tampilkanNotifikasi = asliTampilkan;
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>
