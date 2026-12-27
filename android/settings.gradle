@@ -9,6 +9,9 @@ dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
     google()
+    // Cermin Maven Central milik Google — menghindari batas "Too Many Requests"
+    // dari repo.maven.apache.org saat build di GitHub Actions.
+    maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
     mavenCentral()
   }
 }

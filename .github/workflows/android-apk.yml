@@ -53,7 +53,14 @@ jobs:
           cp icon-512.png android/app/src/main/res/mipmap/ic_launcher.png
 
       - name: Bangun APK (debug, bisa langsung dipasang)
-        run: gradle -p android assembleDebug --no-daemon --stacktrace
+        run: |
+          ok=0
+          for coba in 1 2 3; do
+            if gradle -p android assembleDebug --no-daemon --stacktrace; then ok=1; break; fi
+            echo "Percobaan $coba gagal — coba lagi sebentar lagi..."
+            sleep 15
+          done
+          test "$ok" = "1"
 
       - name: Ganti nama APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk aplikasi-rt.apk
