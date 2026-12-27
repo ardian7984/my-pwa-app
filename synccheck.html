@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji sinkronisasi cepat</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #scratch{position:absolute;left:-9999px;top:0;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="scratch">
+  <div id="sync-status"></div>
+  <div id="dash-sync"></div>
+</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+const tunggu = ms => new Promise(r => setTimeout(r, ms));
+
+(async function(){
+  let code = '', html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Bagian halaman & kode', 'hdr');
+  check('penanda "terakhir tersinkron" di Beranda ada', html.indexOf('id="dash-sync"') >= 0);
+  check('tarik data tiap 10 detik saat aplikasi tampil',
+        /setInterval\(\(\)=>\{ if\(document\.visibilityState === 'visible'\) pullFromServer\(true\); \}, 10000\)/.test(code));
+  check('aplikasi dibuka → langsung tarik data (paksa)', /pullFromServer\(true, true\)/.test(code));
+  check('aplikasi dibawa ke depan → tarik data langsung', /visibilitychange', \(\)=>\{[\s\S]{0,200}pullFromServer\(true, true\)/.test(code));
+  check('internet kembali → kirim antrean lalu tarik data', /addEventListener\('online', \(\)=>\{[\s\S]{0,120}flushSyncQueue\(\)\.then\(\(\)=>pullFromServer\(true, true\)\)/.test(code));
+
+  // ---- Siapkan bagian sinkronisasi dari index.html ----
+  const a = code.indexOf("const SYNC_CFG_KEY = 'rt-app-sync-cfg';");
+  const b = code.indexOf('\nfunction openSyncSettings(', a);
+  if(a < 0 || b < 0){ log('Bagian sinkronisasi tidak ditemukan (a=' + a + ', b=' + b + ')', 'bad'); return; }
+  const blok = code.slice(a, b);
+  log('Bagian sinkronisasi: ' + blok.length + ' karakter', 'hdr');
+
+  const K = { cfg:'rt-app-sync-cfg', queue:'rt-app-sync-queue', batch:'rt-app-sync-batch', last:'rt-app-last-sync' };
+  localStorage.setItem(K.cfg, JSON.stringify({ url:'https://contoh.test/sync', token:'uji' }));
+  localStorage.removeItem(K.queue); localStorage.removeItem(K.batch); localStorage.removeItem(K.last);
+
+  const STATE = { profil:{}, warga:[], iuran:{}, surat:[], undangan:[], pengumuman:[], notulen:[] };
+  const STORAGE_KEY = 'rt-app-data-v1';
+  let rendered = 0;
+  function safeRender(){ rendered++; }
+  function checkPengumumanBaru(){}
+  function toast(m){ console.log('toast:', m); }
+  function confirm(){ return true; }
+  function uid(){ return 'id-' + Math.random().toString(36).slice(2,8); }
+
+  let panggilan = [];
+  let modeServer = 'batch';
+  window.fetch = async (url, opsi) => {
+    const body = opsi && opsi.body ? JSON.parse(opsi.body) : null;
+    if(body){
+      panggilan.push({ jenis: body.batch ? 'batch' : 'satuan', body });
+      if(body.batch && modeServer === 'batch'){
+        return { json: async () => ({ ok:true, results: body.batch.map(()=>({ ok:true })) }) };
+      }
+      return { json: async () => ({ ok:true }) };
+    }
+    panggilan.push({ jenis:'pull', url });
+    return { json: async () => ({ ok:true, profil:{}, warga:[], iuran:{}, surat:[], undangan:[], pengumuman:[], notulen:[] }) };
+  };
+
+  try{
+    eval(blok);
+    check('eval bagian sinkronisasi OK', true);
+  }catch(e){
+    check('eval bagian sinkronisasi OK (' + e.message + ')', false);
+    return;
+  }
+
+  const antrean = () => JSON.parse(localStorage.getItem(K.queue) || '[]');
+  const status = () => document.getElementById('sync-status').textContent;
+  const statusDash = () => document.getElementById('dash-sync').textContent;
+
+  log('', null);
+  log('== Kirim perubahan (borongan satu permintaan)', 'hdr');
+  modeServer = 'batch'; panggilan = [];
+  queuePush('warga','upsert',{ id:'w1', kepala:'A' });
+  queuePush('iuran','upsert',{ bulan:'2026-01', wargaId:'w1', lunas:true });
+  queuePush('surat','upsert',{ id:'s1', nama:'B' });
+  await tunggu(450);
+  check('3 perubahan dikirim dalam 1 permintaan', panggilan.length === 1 && panggilan[0].jenis === 'batch' && panggilan[0].body.batch.length === 3);
+  check('antrean kosong setelah terkirim', antrean().length === 0);
+  check('waktu sinkron terakhir disimpan', !!localStorage.getItem(K.last));
+  check('status Beranda: "' + statusDash() + '"', statusDash().indexOf('Tersinkron') >= 0 && status() === statusDash());
+
+  log('', null);
+  log('== Server lama (belum kenal batch) → otomatis satuan', 'hdr');
+  localStorage.removeItem(K.queue); localStorage.removeItem(K.batch); localStorage.removeItem(K.last);
+  modeServer = 'lama'; panggilan = [];
+  queuePush('warga','upsert',{ id:'w2' });
+  queuePush('iuran','upsert',{ bulan:'2026-01', wargaId:'w2', lunas:false });
+  queuePush('pengumuman','delete',{ id:'p9' });
+  await tunggu(600);
+  const nBatch = panggilan.filter(p=>p.jenis==='batch').length;
+  const nSatuan = panggilan.filter(p=>p.jenis==='satuan').length;
+  check('1 permintaan batch lalu sisanya dikirim satuan (' + nBatch + ' batch, ' + nSatuan + ' satuan)', nBatch === 1 && nSatuan === 2);
+  check('semua perubahan tetap terkirim (antrean kosong)', antrean().length === 0);
+  check('server ditandai belum mendukung batch', localStorage.getItem(K.batch) === '0');
+
+  panggilan = [];
+  queuePush('warga','upsert',{ id:'w3' });
+  queuePush('warga','delete',{ id:'w4' });
+  await tunggu(500);
+  check('berikutnya langsung dikirim satuan (tanpa coba batch lagi)', panggilan.length === 2 && panggilan.every(p=>p.jenis==='satuan'));
+
+  log('', null);
+  log('== Tetap bekerja offline', 'hdr');
+  localStorage.removeItem(K.queue);
+  Object.defineProperty(navigator, 'onLine', { value:false, configurable:true });
+  panggilan = [];
+  queuePush('surat','upsert',{ id:'s2' });
+  queuePush('surat','delete',{ id:'s3' });
+  await tunggu(450);
+  check('offline: belum ada yang dikirim', panggilan.length === 0 && antrean().length === 2);
+  check('offline: status memberi tahu "' + status() + '"', status().indexOf('menunggu') >= 0);
+  Object.defineProperty(navigator, 'onLine', { value:true, configurable:true });
+  await flushSyncQueue();
+  check('internet kembali: antrean dikirim semua', panggilan.length === 2 && antrean().length === 0);
+
+  log('', null);
+  log('== Tarik data terbaru & waktu terakhir tersinkron', 'hdr');
+  panggilan = []; rendered = 0; localStorage.removeItem(K.last);
+  await pullFromServer(true, true);
+  check('tarik data berhasil & tampilan diperbarui', panggilan.some(p=>p.jenis==='pull') && rendered >= 1);
+  check('waktu sinkron tersimpan', !!localStorage.getItem(K.last));
+  check('status: "' + status() + '"', status() === 'Tersinkron baru saja' && statusDash() === 'Tersinkron baru saja');
+
+  panggilan = [];
+  await pullFromServer(true);
+  check('tarik beruntun dalam 10 detik tidak mengulang permintaan', panggilan.filter(p=>p.jenis==='pull').length === 0);
+  await pullFromServer(true, true);
+  check('permintaan paksa (aplikasi dibuka/dibawa ke depan) tetap menarik data', panggilan.filter(p=>p.jenis==='pull').length === 1);
+
+  localStorage.setItem(K.last, new Date(Date.now() - 5*60000).toISOString());
+  check('teks waktu: "' + teksWaktuSync() + '"', teksWaktuSync() === 'Tersinkron 5 menit lalu');
+  localStorage.setItem(K.last, new Date(Date.now() - 3*3600000).toISOString());
+  check('teks waktu: "' + teksWaktuSync() + '"', teksWaktuSync() === 'Tersinkron 3 jam lalu');
+
+  localStorage.removeItem(K.cfg);
+  localStorage.removeItem(K.queue);
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>

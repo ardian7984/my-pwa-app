@@ -570,6 +570,7 @@
   <div class="view" id="view-dashboard">
     <div id="dash-pengumuman-banner"></div>
     <div id="dash-agenda"></div>
+    <div id="dash-sync" style="font-size:11.5px;color:var(--ink-soft);margin:0 2px 10px;text-align:right;"></div>
 
     <div class="hero-card">
       <div class="hero-label">💰 Kas RT</div>
@@ -825,7 +826,7 @@
     <input id="sync-token" placeholder="kata sandi rahasia" type="password">
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn btn-primary" onclick="saveSyncConfig()">Simpan &amp; sinkronkan</button>
-      <button class="btn" onclick="pullFromServer(false)">Sinkronkan sekarang</button>
+      <button class="btn" onclick="pullFromServer(false, true)">Sinkronkan sekarang</button>
       <button class="btn btn-outline btn-sm" onclick="resetSyncConfigDefault()">↺ Pakai default bawaan</button>
     </div>
     <div id="sync-status" style="margin-top:8px;font-size:12.5px;color:var(--ink-soft);">Belum disinkronkan</div>
@@ -1686,7 +1687,42 @@ const SYNC_QUEUE_KEY = 'rt-app-sync-queue';
 function loadSyncQueue(){ try{ return JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY)) || []; }catch(e){ return []; } }
 function saveSyncQueue(q){ localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q)); }
 function syncConfigured(){ return !!(SYNC_CFG.url && SYNC_CFG.token); }
-function setSyncStatus(text){ const el=document.getElementById('sync-status'); if(el) el.textContent = text; }
+/* ---- Status sinkronisasi: kapan terakhir berhasil ---- */
+const LAST_SYNC_KEY = 'rt-app-last-sync';
+function waktuSyncTerakhir(){
+  try{
+    const raw = localStorage.getItem(LAST_SYNC_KEY);
+    if(!raw) return null;
+    const t = new Date(raw);
+    return isNaN(t.getTime()) ? null : t;
+  }catch(e){ return null; }
+}
+function simpanWaktuSync(){
+  try{ localStorage.setItem(LAST_SYNC_KEY, new Date().toISOString()); }catch(e){}
+}
+function teksWaktuSync(){
+  const t = waktuSyncTerakhir();
+  if(!t) return 'Belum tersinkron';
+  const selisih = Date.now() - t.getTime();
+  if(selisih < 60000) return 'Tersinkron baru saja';
+  const menit = Math.floor(selisih / 60000);
+  if(menit < 60) return 'Tersinkron ' + menit + ' menit lalu';
+  const jam = Math.floor(menit / 60);
+  if(jam < 24) return 'Tersinkron ' + jam + ' jam lalu';
+  return 'Tersinkron ' + t.toLocaleString('id-ID', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+}
+function setSyncStatus(text){
+  // Teks yang sama ditampilkan di Pengaturan (#sync-status) dan di Beranda (#dash-sync).
+  const el = document.getElementById('sync-status');
+  if(el) el.textContent = text;
+  const d = document.getElementById('dash-sync');
+  if(d) d.textContent = text;
+}
+function renderStatusSync(){
+  setSyncStatus(loadSyncQueue().length > 0
+    ? (loadSyncQueue().length + ' perubahan menunggu terkirim')
+    : teksWaktuSync());
+}
 
 /* ============ TOMBSTONE (mencegah data yang sudah dihapus "muncul lagi") ============
    Kalau HP A menghapus sebuah surat/undangan/warga tapi HP B belum sempat ambil
@@ -1727,55 +1763,151 @@ function filterTombstoned(entity, list){
   return (list||[]).filter(item => !(item && dead[item.id]));
 }
 
+/* ---- ANTREAN PERUBAHAN & PENGIRIMAN BORONGAN (BATCH) ----
+   Setiap perubahan dikirim LANGSUNG (tanpa menunggu jadwal berikutnya), tetapi
+   perubahan-perubahan yang terjadi berdekatan digabung dalam SATU permintaan
+   supaya lebih cepat dan hemat kuota. Bila server (Code.gs) belum mengenal
+   format "batch", aplikasi otomatis mengirim satu per satu lalu mengingatnya. */
+const SYNC_BATCH_KEY = 'rt-app-sync-batch';
+const SYNC_BATCH_MAKS = 25;         // maksimum perubahan per permintaan
+const SYNC_JEDA_KIRIM_MS = 250;     // jeda singkat untuk menggabungkan perubahan beruntun
+let syncFlushing = false;
+let syncFlushTimer = null;
+
+function serverDukungBatch(){
+  try{ return localStorage.getItem(SYNC_BATCH_KEY) !== '0'; }catch(e){ return true; }
+}
+function setServerDukungBatch(ok){
+  try{ localStorage.setItem(SYNC_BATCH_KEY, ok ? '1' : '0'); }catch(e){}
+}
+function jadwalkanFlushSync(){
+  if(syncFlushTimer) clearTimeout(syncFlushTimer);
+  syncFlushTimer = setTimeout(()=>{ syncFlushTimer = null; flushSyncQueue(); }, SYNC_JEDA_KIRIM_MS);
+}
 function queuePush(entity, op, record){
   if(!syncConfigured()) return;
   const q = loadSyncQueue();
   q.push({ entity, op, record });
   saveSyncQueue(q);
-  flushSyncQueue();
+  jadwalkanFlushSync();
 }
-
-let syncFlushing = false;
+async function fetchSyncJSON(url, opsi, batasMs){
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(), batasMs || 20000);
+  try{
+    const res = await fetch(url, Object.assign({}, opsi || {}, { signal: controller.signal }));
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function kirimSatuPerubahan(item){
+  try{
+    const data = await fetchSyncJSON(SYNC_CFG.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ token: SYNC_CFG.token, entity: item.entity, op: item.op, record: item.record })
+    }, 15000);
+    return !!(data && data.ok);
+  }catch(e){
+    console.log('Kirim perubahan gagal:', e);
+    return false;
+  }
+}
+// Mengirim sekelompok perubahan; kembalian = jumlah item (dari depan) yang
+// sudah diterima server.
+async function kirimPerubahan(batch){
+  if(batch.length === 0) return 0;
+  if(batch.length === 1 || !serverDukungBatch()){
+    let terkirim = 0;
+    for(const item of batch){
+      if(!(await kirimSatuPerubahan(item))) break;
+      terkirim++;
+    }
+    return terkirim;
+  }
+  // Satu permintaan untuk beberapa perubahan: field "batch" berisi daftarnya;
+  // field lama (entity/op/record) tetap diisi perubahan pertama supaya server
+  // lama tetap memproses minimal satu perubahan.
+  const muatan = {
+    token: SYNC_CFG.token,
+    batch: batch.map(it=> ({ entity: it.entity, op: it.op, record: it.record })),
+    entity: batch[0].entity, op: batch[0].op, record: batch[0].record
+  };
+  let data = null;
+  try{
+    data = await fetchSyncJSON(SYNC_CFG.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(muatan)
+    }, 25000);
+  }catch(e){
+    console.log('Kirim borongan gagal:', e);
+    return 0;
+  }
+  if(!data || !data.ok) return 0;
+  if(Array.isArray(data.results) || data.batch === true) return batch.length;
+  // Server menjawab OK tetapi tidak mengenal "batch" → hanya perubahan pertama
+  // yang diproses. Kirim sisanya satu per satu dan ingat agar tidak mengulang.
+  setServerDukungBatch(false);
+  let terkirim = 1;
+  for(let i=1; i<batch.length; i++){
+    if(!(await kirimSatuPerubahan(batch[i]))) break;
+    terkirim++;
+  }
+  return terkirim;
+}
 async function flushSyncQueue(){
   if(syncFlushing || !syncConfigured()) return;
-  let q = loadSyncQueue();
-  if(q.length === 0) return;
-  syncFlushing = true;
-  setSyncStatus('Menyinkronkan '+q.length+' perubahan — tergantung koneksi internet...');
-  while(q.length){
-    const item = q[0];
-    try{
-      const controller = new AbortController();
-      const timeoutId = setTimeout(()=>controller.abort(), 25000);
-      const res = await fetch(SYNC_CFG.url, {
-        method:'POST',
-        headers: {'Content-Type':'text/plain;charset=utf-8'},
-        body: JSON.stringify({ token: SYNC_CFG.token, entity: item.entity, op: item.op, record: item.record }),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-      const data = await res.json();
-      if(!data.ok) throw new Error(data.error || 'Server menolak data');
-      q.shift();
-      saveSyncQueue(q);
-    }catch(err){
-      console.log('Sinkronisasi gagal, dicoba lagi nanti:', err);
-      break;
-    }
+  if(loadSyncQueue().length === 0){ renderStatusSync(); return; }
+  if(typeof navigator !== 'undefined' && navigator.onLine === false){
+    setSyncStatus(loadSyncQueue().length + ' perubahan menunggu koneksi internet');
+    return;
   }
-  syncFlushing = false;
+  syncFlushing = true;
+  let berhasilTotal = 0;
+  try{
+    let sisa = loadSyncQueue().length;
+    while(sisa > 0){
+      const batch = loadSyncQueue().slice(0, SYNC_BATCH_MAKS);
+      setSyncStatus('Mengirim ' + batch.length + ' perubahan...');
+      const terkirim = await kirimPerubahan(batch);
+      if(terkirim <= 0) break;
+      const baru = loadSyncQueue().slice(terkirim);
+      saveSyncQueue(baru);
+      sisa = baru.length;
+      berhasilTotal += terkirim;
+    }
+  } finally {
+    syncFlushing = false;
+  }
   const remain = loadSyncQueue().length;
-  setSyncStatus(remain>0
-    ? (remain+' perubahan menunggu koneksi internet')
-    : ('Tersinkron pukul '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})));
+  if(remain > 0){
+    setSyncStatus(remain + ' perubahan menunggu — dikirim otomatis saat internet tersedia');
+  } else {
+    if(berhasilTotal > 0) simpanWaktuSync();
+    setSyncStatus(teksWaktuSync());
+  }
 }
 
-async function pullFromServer(silent){
+let syncPullBerjalan = false;
+let syncPullTerakhir = 0;
+const SYNC_JEDA_TARIK_MS = 10000;   // paling cepat menarik data tiap 10 detik
+
+async function pullFromServer(silent, paksa){
   if(!syncConfigured()) return;
+  if(syncPullBerjalan) return;
+  if(!paksa && (Date.now() - syncPullTerakhir) < SYNC_JEDA_TARIK_MS) return;
+  if(typeof navigator !== 'undefined' && navigator.onLine === false){
+    if(!silent) setSyncStatus('Offline — memakai data tersimpan di HP ini');
+    return;
+  }
   if(loadSyncQueue().length>0){
     await flushSyncQueue();
     if(loadSyncQueue().length>0) return; // masih ada yg blm terkirim, jangan timpa data lokal dulu
   }
+  syncPullBerjalan = true;
+  syncPullTerakhir = Date.now();
   pruneTombstones();
   try{
     if(!silent) setSyncStatus('Mengambil data terbaru — kecepatan tergantung koneksi internet...');
@@ -1867,7 +1999,8 @@ async function pullFromServer(silent){
     localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE));
     safeRender();
     checkPengumumanBaru();
-    setSyncStatus('Tersinkron pukul '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}));
+    simpanWaktuSync();
+    setSyncStatus(teksWaktuSync());
   }catch(err){
     console.log('Gagal ambil data terbaru (mungkin offline):', err);
     if(err && err.name === 'AbortError'){
@@ -1875,6 +2008,8 @@ async function pullFromServer(silent){
     } else {
       setSyncStatus('Offline — memakai data tersimpan di HP ini');
     }
+  } finally {
+    syncPullBerjalan = false;
   }
 }
 
@@ -1888,7 +2023,7 @@ function saveSyncConfig(){
   SYNC_CFG = { url, token };
   localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(SYNC_CFG));
   toast('Pengaturan sinkronisasi disimpan');
-  pullFromServer(false);
+  pullFromServer(false, true);
 }
 function resetSyncConfigDefault(){
   if(!confirm('Kembalikan pengaturan sinkronisasi ke bawaan aplikasi ini?')) return;
@@ -1896,14 +2031,31 @@ function resetSyncConfigDefault(){
   localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(SYNC_CFG));
   openSyncSettings();
   toast('Pengaturan sinkronisasi dikembalikan ke default');
-  pullFromServer(false);
+  pullFromServer(false, true);
 }
 
-window.addEventListener('online', ()=>flushSyncQueue());
-document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') pullFromServer(true); });
-setInterval(()=>pullFromServer(true), 25000);
-// Hitung mundur agenda terdekat ikut diperbarui berkala (walau sedang offline).
-setInterval(()=>{ if(document.visibilityState === 'visible') renderAgendaTerdekat(); }, 30000);
+window.addEventListener('online', ()=>{
+  flushSyncQueue().then(()=>pullFromServer(true, true));
+});
+window.addEventListener('offline', ()=>{
+  setSyncStatus('Offline — perubahan disimpan dulu, dikirim otomatis saat internet kembali');
+});
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState === 'visible'){
+    flushSyncQueue();
+    pullFromServer(true, true);   // aplikasi dibawa ke depan → langsung tarik data terbaru
+  }
+});
+// Tarik data terbaru lebih sering (tiap 10 detik) SELAMA aplikasi tampil di layar.
+// Saat aplikasi di belakang layar polling berhenti supaya hemat baterai/kuota;
+// begitu kembali ke depan, pullFromServer(true, true) di atas langsung jalan.
+setInterval(()=>{ if(document.visibilityState === 'visible') pullFromServer(true); }, 10000);
+// Hitung mundur agenda & teks "terakhir tersinkron" ikut diperbarui berkala.
+setInterval(()=>{
+  if(document.visibilityState !== 'visible') return;
+  renderAgendaTerdekat();
+  if(!syncFlushing && loadSyncQueue().length === 0 && !syncPullBerjalan) setSyncStatus(teksWaktuSync());
+}, 15000);
 
 /* Cegah render ulang daftar (Surat/Undangan/Warga/dll) terjadi TEPAT saat jari
    masih menyentuh layar. Tanpa ini, sinkronisasi otomatis di latar belakang bisa
@@ -3964,6 +4116,7 @@ function renderGolDarahList(){
 function renderDashboard(){
   renderPengumumanBanner();
   renderAgendaTerdekat();
+  renderStatusSync();
   const mk = monthKey(new Date());
   const lunasCount = STATE.warga.filter(w=>isLunas(w.id, mk)).length;
   const total = STATE.warga.length;
@@ -4004,7 +4157,7 @@ function renderDashboard(){
    1) Muncul sebagai banner "pengumuman baru" di halaman depan (Dashboard untuk
       pengurus, Laporan untuk warga) + titik merah berisi jumlah pengumuman
       yang belum dibaca di ikon lonceng pada topbar — ini berjalan tiap kali
-      aplikasi dibuka/dibawa ke depan dan setiap 25 detik lewat pullFromServer().
+      aplikasi dibuka/dibawa ke depan dan tiap 10 detik lewat pullFromServer().
    2) Bisa langsung dibagikan ke grup WA lewat tombol "Kirim ke WA" (memakai
       wa.me seperti fitur reminder/woro-woro undangan — pengguna memilih sendiri
       kontak/grup tujuan, karena dari browser/PWA biasa tidak bisa mengirim WA
@@ -7019,7 +7172,7 @@ function startApp(){
   document.getElementById('login-logo').src = LOGO_SRC;
   applyRoleUI();
   loadState();
-  pullFromServer(true);
+  pullFromServer(true, true);
   mintaIzinNotifikasiSekali();
   cekPengumumanUntukNotifikasi();
 }

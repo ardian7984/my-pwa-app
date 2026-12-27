@@ -83,6 +83,22 @@ jadi bisa dicetak, jadi PDF, atau dijadikan Word — bukan hanya teks WA.
 Pengumuman, Data Keluarga, Laporan Keuangan (PDF/Excel/Word), Pengaturan RT,
 dan Keluar.
 
+## Sinkronisasi cepat
+
+- **Kirim langsung**: setiap perubahan (warga, iuran, surat, undangan,
+  pengumuman, notulen, profil) langsung dikirim ke Google Sheets tanpa menunggu
+  jadwal; perubahan yang terjadi berdekatan digabung dalam **satu permintaan**
+  (format `batch`, maks. 25 perubahan per permintaan). Bila server `Code.gs`
+  belum mengenal format `batch`, aplikasi otomatis mengirim satu per satu lalu
+  mengingatnya.
+- **Tarik lebih sering**: data terbaru ditarik tiap **10 detik** saat aplikasi
+  tampil di layar, dan langsung ditarik setiap kali aplikasi dibuka atau dibawa
+  ke depan. Polling berhenti saat aplikasi di belakang layar.
+- **Terakhir tersinkron**: waktu sinkron terakhir ditampilkan di Beranda
+  ("Tersinkron 2 menit lalu") dan di Pengaturan; diperbarui berkala.
+- **Tetap offline**: bila internet putus, perubahan diantre dan dikirim otomatis
+  begitu internet kembali (lalu data terbaru langsung ditarik).
+
 ## Masuk dengan PIN & sidik jari/Face ID
 
 - Layar masuk memakai **papan angka PIN** (bukan username/password): semua
