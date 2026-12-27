@@ -83,6 +83,19 @@ jadi bisa dicetak, jadi PDF, atau dijadikan Word — bukan hanya teks WA.
 Pengumuman, Data Keluarga, Laporan Keuangan (PDF/Excel/Word), Pengaturan RT,
 dan Keluar.
 
+## Masuk dengan PIN & sidik jari/Face ID
+
+- Layar masuk memakai **papan angka PIN** (bukan username/password): semua
+  warga memakai PIN **1111**, Pengurus RT memakai PIN **202701**.
+- Pengurus bisa mengganti kedua PIN di **Pengaturan RT → PIN Masuk** (4–8 angka).
+- Bila HP mendukung, tersedia tombol **Buka dengan sidik jari / Face ID**
+  (WebAuthn). Pada login pertama lewat PIN, aplikasi menawarkan sekali untuk
+  mendaftarkannya; tombolnya lalu muncul di layar masuk.
+- Sesi (peran terakhir) tersimpan di HP, jadi saat aplikasi dibuka lagi cukup
+  memasukkan PIN.
+- PIN dan kredensial diperiksa di HP sendiri (bukan server) — cukup untuk
+  memisahkan tampilan pengurus dan warga di lingkungan RT yang saling percaya.
+
 ## Notifikasi pengumuman & agenda terdekat
 
 - **Izin notifikasi** diminta sekali saat aplikasi dibuka (di iPhone bisa

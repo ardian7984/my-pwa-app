@@ -496,17 +496,22 @@
   }
   .login-role-btn{border-radius:12px;padding:11px;font-size:12.5px;}
   .login-role-btn.active{background:var(--primary-tint);color:var(--primary-dark);border-color:var(--primary);}
+  .login-key{
+    padding:14px 0; border-radius:14px; border:1px solid var(--line); background:var(--paper);
+    font-size:21px; font-weight:700; color:var(--ink); cursor:pointer; font-family:inherit;
+  }
+  .login-key:active{background:var(--primary-tint); transform:scale(.97);}
 </style>
 </head>
 <body>
 
-<!-- LOGIN SCREEN -->
+<!-- LOGIN SCREEN (PIN + sidik jari / Face ID) -->
 <div id="login-screen">
   <div style="width:100%;max-width:360px;">
-    <div style="text-align:center;margin-bottom:22px;">
+    <div style="text-align:center;margin-bottom:20px;">
       <img id="login-logo" src="" style="width:64px;height:64px;border-radius:16px;object-fit:cover;margin-bottom:12px;box-shadow:var(--shadow);">
       <h1 style="font-size:20px;margin:0;color:var(--ink);">Aplikasi RT</h1>
-      <p style="font-size:13px;color:var(--ink-soft);margin:4px 0 0;">Masuk untuk melanjutkan</p>
+      <p style="font-size:13px;color:var(--ink-soft);margin:4px 0 0;" id="login-subtitle">Masuk untuk melanjutkan</p>
     </div>
     <div class="card">
       <label>Masuk sebagai</label>
@@ -514,12 +519,24 @@
         <button type="button" class="login-role-btn active" id="login-role-admin" onclick="setLoginRole('admin')">👤 Pengurus RT</button>
         <button type="button" class="login-role-btn" id="login-role-warga" onclick="setLoginRole('warga')">🏠 Warga</button>
       </div>
-      <label>Username</label>
-      <input type="text" id="login-user" placeholder="Username" autocomplete="username">
-      <label>Password</label>
-      <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password" onkeydown="if(event.key==='Enter') doLogin();">
+      <div id="login-pin-label" style="text-align:center;font-size:12.5px;color:var(--ink-soft);">Masukkan PIN Pengurus RT</div>
+      <div id="login-pin-dots" style="display:flex;justify-content:center;gap:10px;margin:10px 0 16px;min-height:16px;"></div>
+      <div id="login-keypad" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+        <button type="button" class="login-key" onclick="pinPress('1')">1</button>
+        <button type="button" class="login-key" onclick="pinPress('2')">2</button>
+        <button type="button" class="login-key" onclick="pinPress('3')">3</button>
+        <button type="button" class="login-key" onclick="pinPress('4')">4</button>
+        <button type="button" class="login-key" onclick="pinPress('5')">5</button>
+        <button type="button" class="login-key" onclick="pinPress('6')">6</button>
+        <button type="button" class="login-key" onclick="pinPress('7')">7</button>
+        <button type="button" class="login-key" onclick="pinPress('8')">8</button>
+        <button type="button" class="login-key" onclick="pinPress('9')">9</button>
+        <button type="button" class="login-key" onclick="pinHapus()" aria-label="Hapus satu angka">⌫</button>
+        <button type="button" class="login-key" onclick="pinPress('0')">0</button>
+        <button type="button" class="login-key" onclick="pinClear()" aria-label="Kosongkan PIN">C</button>
+      </div>
       <div id="login-error" style="display:none;color:var(--warn);font-size:12.5px;margin-top:8px;font-weight:600;"></div>
-      <button class="btn btn-primary" style="width:100%;margin-top:16px;" onclick="doLogin()">Masuk</button>
+      <button class="btn btn-outline" id="login-bio-btn" style="width:100%;margin-top:14px;display:none;" onclick="loginBiometric()">🫆 Buka dengan Sidik Jari / Face ID</button>
     </div>
   </div>
 </div>
@@ -789,25 +806,16 @@
       <button class="btn btn-primary" onclick="saveProfil()">Simpan pengaturan</button>
     </div>
 
-    <div class="section-title" style="margin-top:24px;">Akun &amp; Kata Sandi</div>
-    <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;">Tersimpan di HP ini saja (lihat catatan di kode). Hanya Pengurus yang bisa mengubah halaman ini.</p>
-    <label>Username Pengurus RT</label>
-    <input id="acc-admin-user" placeholder="admin">
-    <label>Password baru <span style="font-weight:400;color:var(--ink-soft)">(kosongkan jika tidak diubah)</span></label>
-    <input id="acc-admin-pass" type="password" placeholder="Password baru">
+    <div class="section-title" style="margin-top:24px;">PIN Masuk</div>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;">Masuk ke aplikasi memakai PIN. Semua warga memakai PIN yang sama, pengurus RT memakai PIN sendiri. Tersimpan di HP ini saja; hanya Pengurus yang bisa mengubah halaman ini.</p>
+    <label>PIN Warga <span style="font-weight:400;color:var(--ink-soft)">(bawaan 1111)</span></label>
+    <input id="acc-pin-warga" inputmode="numeric" maxlength="8" placeholder="1111">
+    <label>PIN Pengurus RT <span style="font-weight:400;color:var(--ink-soft)">(bawaan 202701)</span></label>
+    <input id="acc-pin-admin" inputmode="numeric" maxlength="8" placeholder="202701">
     <div style="margin-top:10px;">
-      <button class="btn btn-outline" onclick="saveAdminAccount()">Simpan akun pengurus</button>
+      <button class="btn btn-outline" onclick="savePins()">Simpan PIN</button>
     </div>
-
-    <div class="section-title" style="margin-top:18px;font-size:14px;">Akun Warga (boleh lebih dari satu)</div>
-    <div id="acc-warga-list"></div>
-    <div class="field-2" style="margin-top:10px;">
-      <div><label>Username baru</label><input id="acc-warga-user-new" placeholder="cth. warga2"></div>
-      <div><label>Password baru</label><input id="acc-warga-pass-new" placeholder="password"></div>
-    </div>
-    <div style="margin-top:10px;">
-      <button class="btn btn-outline" onclick="addWargaAccount()">+ Tambah akun warga</button>
-    </div>
+    <div style="font-size:11.5px;color:var(--ink-soft);margin-top:8px;">Bila HP mendukung, setelah masuk lewat PIN aplikasi menawarkan buka dengan sidik jari / Face ID.</div>
 
     <div class="section-title" style="margin-top:24px;">Sinkronisasi data bersama (Google Sheets)</div>
     <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;">Supaya semua pengurus RT melihat data yang sama. Lihat panduan setup di file Code.gs yang diberikan.</p>
@@ -1479,15 +1487,19 @@ let bankSampahWargaId = null;
    lalu login memakainya (kredensial dicocokkan lokal saat login, tidak perlu
    internet). Untuk kebutuhan satu set akun yang seragam di semua HP pengurus,
    perlu penyesuaian lanjutan di Code.gs (di luar kemampuan file ini). */
+/* ============ PIN MASUK (disimpan lokal di HP ini) ============
+   Semua warga memakai PIN yang sama (bawaan 1111); Pengurus RT memakai PIN
+   sendiri (bawaan 202701). Pengurus bisa menggantinya di Pengaturan RT.
+   Disimpan di STATE.accounts.pins (bagian dari data lokal HP ini). */
 function ensureDefaultAccounts(){
   if(!STATE.accounts) STATE.accounts = {};
-  if(!STATE.accounts.admin || !STATE.accounts.admin.user) STATE.accounts.admin = { user:'admin', pass:'admin' };
-  if(!Array.isArray(STATE.accounts.wargaUsers)) STATE.accounts.wargaUsers = [];
-  if(STATE.accounts.wargaUsers.length===0) STATE.accounts.wargaUsers.push({ id: uid(), user:'warga', pass:'warga' });
+  if(!STATE.accounts.pins || typeof STATE.accounts.pins !== 'object') STATE.accounts.pins = {};
+  if(!/^\d{4,8}$/.test(String(STATE.accounts.pins.warga || ''))) STATE.accounts.pins.warga = '1111';
+  if(!/^\d{4,8}$/.test(String(STATE.accounts.pins.admin || ''))) STATE.accounts.pins.admin = '202701';
 }
-// Baca akun dari localStorage TANPA menunggu loadState()+render() penuh, supaya
+// Baca PIN dari localStorage TANPA menunggu loadState()+render() penuh, supaya
 // layar login (yang tampil sebelum aplikasi utama dimuat) sudah bisa mencocokkan
-// username/password sesuai yang terakhir disimpan pengurus.
+// PIN sesuai yang terakhir disimpan pengurus.
 function preloadAccounts(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -2060,62 +2072,24 @@ function saveProfil(){
   render();
 }
 
-/* ============ AKUN & KATA SANDI (hanya bisa diubah oleh Pengurus) ============ */
+/* ============ PIN MASUK (hanya bisa diubah oleh Pengurus) ============ */
 function renderAccountsUI(){
-  document.getElementById('acc-admin-user').value = STATE.accounts.admin.user;
-  document.getElementById('acc-admin-pass').value = '';
-  const list = STATE.accounts.wargaUsers||[];
-  document.getElementById('acc-warga-list').innerHTML = list.length===0
-    ? '<div style="font-size:12.5px;color:var(--ink-soft);padding:6px 0;">Belum ada akun warga.</div>'
-    : list.map(a=>`
-      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);">
-        <div style="font-weight:600;font-size:13.5px;">${escapeHTML(a.user)}</div>
-        <div style="display:flex;gap:6px;">
-          <button class="icon-btn" onclick="gantiPasswordWarga('${a.id}')" aria-label="Ganti password" title="Ganti password">🔑</button>
-          <button class="icon-btn" onclick="hapusAkunWarga('${a.id}')" aria-label="Hapus akun" title="Hapus akun">🗑️</button>
-        </div>
-      </div>`).join('');
+  ensureDefaultAccounts();
+  const w = document.getElementById('acc-pin-warga');
+  const a = document.getElementById('acc-pin-admin');
+  if(w) w.value = STATE.accounts.pins.warga;
+  if(a) a.value = STATE.accounts.pins.admin;
 }
-function saveAdminAccount(){
-  const u = document.getElementById('acc-admin-user').value.trim();
-  const p = document.getElementById('acc-admin-pass').value;
-  if(!u){ toast('Username tidak boleh kosong'); return; }
-  STATE.accounts.admin.user = u;
-  if(p) STATE.accounts.admin.pass = p;
+function savePins(){
+  const w = document.getElementById('acc-pin-warga').value.trim();
+  const a = document.getElementById('acc-pin-admin').value.trim();
+  if(!/^\d{4,8}$/.test(w)){ toast('PIN warga harus 4–8 angka'); return; }
+  if(!/^\d{4,8}$/.test(a)){ toast('PIN pengurus harus 4–8 angka'); return; }
+  ensureDefaultAccounts();
+  STATE.accounts.pins.warga = w;
+  STATE.accounts.pins.admin = a;
   saveState();
-  document.getElementById('acc-admin-pass').value = '';
-  toast('Akun pengurus diperbarui — dipakai mulai login berikutnya');
-}
-function addWargaAccount(){
-  const u = document.getElementById('acc-warga-user-new').value.trim();
-  const p = document.getElementById('acc-warga-pass-new').value;
-  if(!u || !p){ toast('Isi username & password akun baru'); return; }
-  if((STATE.accounts.wargaUsers||[]).some(a=>a.user===u)){ toast('Username itu sudah dipakai'); return; }
-  STATE.accounts.wargaUsers.push({ id: uid(), user:u, pass:p });
-  saveState();
-  document.getElementById('acc-warga-user-new').value = '';
-  document.getElementById('acc-warga-pass-new').value = '';
-  renderAccountsUI();
-  toast('Akun warga ditambahkan');
-}
-function gantiPasswordWarga(id){
-  const acc = (STATE.accounts.wargaUsers||[]).find(a=>a.id===id);
-  if(!acc) return;
-  const p = prompt('Password baru untuk akun "'+acc.user+'":');
-  if(p===null) return;
-  if(!p.trim()){ toast('Password tidak boleh kosong'); return; }
-  acc.pass = p;
-  saveState();
-  toast('Password akun "'+acc.user+'" diganti');
-}
-function hapusAkunWarga(id){
-  const acc = (STATE.accounts.wargaUsers||[]).find(a=>a.id===id);
-  if(!acc) return;
-  if(!confirm('Hapus akun warga "'+acc.user+'"? Warga yang memakainya tidak bisa login lagi.')) return;
-  STATE.accounts.wargaUsers = STATE.accounts.wargaUsers.filter(a=>a.id!==id);
-  saveState();
-  renderAccountsUI();
-  toast('Akun warga dihapus');
+  toast('PIN masuk disimpan — dipakai saat masuk berikutnya');
 }
 
 /* ============ TAMBAH / SCAN WARGA ============ */
@@ -6827,50 +6801,189 @@ function render(){
 }
 
 /* ============ LOGIN / AKUN (Pengurus RT vs Warga) ============
-   Catatan jujur soal keamanan: ini pengecekan username/password sederhana
-   di sisi aplikasi (bukan server), jadi cocok untuk memisahkan tampilan
-   antar-pengguna di lingkungan RT yang saling percaya — bukan proteksi
-   tingkat bank. Siapa pun yang cukup paham teknis & membuka kode sumber
-   halaman ini bisa melihat kredensialnya. Jangan pakai untuk data sangat
-   rahasia.
-   Kredensial sekarang disimpan di STATE.accounts (bukan lagi konstanta tetap)
-   supaya pengurus bisa mengubah password & menambah akun warga sendiri lewat
-   Pengaturan RT — lihat catatan lengkap di ensureDefaultAccounts()/preloadAccounts(). */
+   Masuk memakai PIN lewat papan angka, bukan username/password:
+     • semua warga memakai PIN yang sama, bawaan 1111
+     • Pengurus RT memakai PIN sendiri, bawaan 202701
+   Pengurus bisa mengganti kedua PIN di Pengaturan RT (STATE.accounts.pins).
+   Bila HP mendukung, bisa juga masuk dengan sidik jari / Face ID (WebAuthn,
+   platform authenticator). Kredensial WebAuthn disimpan di HP ini saja.
+   Sesi (peran terakhir + waktu masuk) tersimpan di HP, jadi saat aplikasi
+   dibuka lagi tinggal memasukkan PIN — tidak perlu username/password.
+   Catatan jujur soal keamanan: PIN & kredensial diperiksa di HP sendiri
+   (bukan server), cocok untuk memisahkan tampilan pengurus & warga di
+   lingkungan RT yang saling percaya — bukan proteksi tingkat bank. */
 const AUTH_KEY = 'rt-app-auth';
+const BIO_CRED_KEY = 'rt-app-biometrik';
+const BIO_DITANYA_KEY = 'rt-app-bio-ditanya';
 let loginRoleSelected = 'admin';
+let loginPinInput = '';
 let CURRENT_ROLE = null;
 let CURRENT_USER_ID = null;
 
+function pinUntuk(role){
+  const pins = (STATE.accounts && STATE.accounts.pins) || {};
+  const bawaan = (role === 'admin') ? '202701' : '1111';
+  const pin = String(pins[role] || bawaan);
+  return /^\d{4,8}$/.test(pin) ? pin : bawaan;
+}
 function setLoginRole(role){
-  loginRoleSelected = role;
-  document.getElementById('login-role-admin').classList.toggle('active', role==='admin');
-  document.getElementById('login-role-warga').classList.toggle('active', role==='warga');
-  document.getElementById('login-error').style.display = 'none';
+  loginRoleSelected = (role === 'warga') ? 'warga' : 'admin';
+  const ba = document.getElementById('login-role-admin');
+  const bw = document.getElementById('login-role-warga');
+  if(ba) ba.classList.toggle('active', loginRoleSelected==='admin');
+  if(bw) bw.classList.toggle('active', loginRoleSelected==='warga');
+  loginPinInput = '';
+  const err = document.getElementById('login-error');
+  if(err) err.style.display = 'none';
+  renderPinDots();
+}
+function renderPinDots(){
+  const box = document.getElementById('login-pin-dots');
+  if(!box) return;
+  const panjang = pinUntuk(loginRoleSelected).length;
+  let html = '';
+  for(let i=0; i<panjang; i++){
+    const terisi = i < loginPinInput.length;
+    html += '<span class="pin-dot" style="width:15px;height:15px;border-radius:50%;display:inline-block;'
+      + 'border:2px solid var(--primary);background:' + (terisi ? 'var(--primary)' : 'transparent') + ';"></span>';
+  }
+  box.innerHTML = html;
+  const lbl = document.getElementById('login-pin-label');
+  if(lbl) lbl.textContent = 'Masukkan PIN ' + (loginRoleSelected==='admin' ? 'Pengurus RT' : 'Warga');
+}
+function pinPress(digit){
+  const pin = pinUntuk(loginRoleSelected);
+  if(loginPinInput.length >= pin.length) return;
+  loginPinInput += String(digit);
+  renderPinDots();
+  if(loginPinInput === pin){
+    selesaikanLogin(loginRoleSelected, true);
+    return;
+  }
+  if(loginPinInput.length >= pin.length){
+    const err = document.getElementById('login-error');
+    if(err){ err.textContent = 'PIN salah. Coba lagi.'; err.style.display = 'block'; }
+    loginPinInput = '';
+    setTimeout(renderPinDots, 350);
+  }
+}
+function pinHapus(){
+  loginPinInput = loginPinInput.slice(0, -1);
+  const err = document.getElementById('login-error');
+  if(err) err.style.display = 'none';
+  renderPinDots();
+}
+function pinClear(){
+  loginPinInput = '';
+  const err = document.getElementById('login-error');
+  if(err) err.style.display = 'none';
+  renderPinDots();
+}
+function selesaikanLogin(role, dariPin){
+  localStorage.setItem(AUTH_KEY, JSON.stringify({ role: role, userId: null, loginAt: Date.now() }));
+  const errEl = document.getElementById('login-error');
+  if(errEl) errEl.style.display = 'none';
+  loginPinInput = '';
+  renderPinDots();
+  startApp();
+  // Tawarkan aktifkan sidik jari/Face ID sekali (hanya setelah masuk lewat PIN).
+  if(dariPin) setTimeout(()=>{ tawarkanBiometrik(role); }, 900);
 }
 
-function doLogin(){
-  const u = document.getElementById('login-user').value.trim();
-  const p = document.getElementById('login-pass').value;
+/* ---- Sidik jari / Face ID (WebAuthn, platform authenticator HP) ---- */
+function b64urlDariBuffer(buf){
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for(let i=0; i<bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function bufferDariB64url(str){
+  const s = String(str||'').replace(/-/g,'+').replace(/_/g,'/');
+  const bin = atob(s + '='.repeat((4 - s.length % 4) % 4));
+  const out = new Uint8Array(bin.length);
+  for(let i=0; i<bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bioTersimpan(){
+  try{ return JSON.parse(localStorage.getItem(BIO_CRED_KEY)) || null; }catch(e){ return null; }
+}
+async function bioDidukung(){
+  try{
+    if(!(window.PublicKeyCredential && navigator.credentials
+         && navigator.credentials.create && navigator.credentials.get)) return false;
+    if(typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'){
+      return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    }
+    return true;
+  }catch(e){ return false; }
+}
+async function daftarkanBiometrik(role){
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  const userId = new Uint8Array(16);
+  crypto.getRandomValues(userId);
+  const cred = await navigator.credentials.create({
+    publicKey: {
+      challenge: challenge,
+      rp: { name: STATE.profil.namaSingkat || 'Aplikasi RT' },
+      user: { id: userId, name: 'warga-rt', displayName: 'Pengguna Aplikasi RT' },
+      pubKeyCredParams: [ { type:'public-key', alg:-7 }, { type:'public-key', alg:-257 } ],
+      authenticatorSelection: { authenticatorAttachment:'platform', userVerification:'required' },
+      timeout: 60000,
+      attestation: 'none'
+    }
+  });
+  if(!cred) throw new Error('Pendaftaran dibatalkan');
+  const id = b64urlDariBuffer(cred.rawId);
+  localStorage.setItem(BIO_CRED_KEY, JSON.stringify({ id: id, role: role, tgl: Date.now() }));
+  return true;
+}
+async function tawarkanBiometrik(role){
+  try{
+    if(!(await bioDidukung())) return;
+    if(bioTersimpan()) return;                       // sudah terdaftar di HP ini
+    if(localStorage.getItem(BIO_DITANYA_KEY) === '1') return;
+    if(!confirm('Aktifkan buka aplikasi dengan sidik jari / Face ID di HP ini?')){
+      localStorage.setItem(BIO_DITANYA_KEY, '1');
+      return;
+    }
+    await daftarkanBiometrik(role);
+    localStorage.setItem(BIO_DITANYA_KEY, '1');
+    toast('Sidik jari / Face ID aktif — tombolnya ada di layar masuk');
+  }catch(e){
+    console.log('Pendaftaran sidik jari dilewati:', e);
+    localStorage.setItem(BIO_DITANYA_KEY, '1');
+  }
+}
+async function loginBiometric(){
+  const simpan = bioTersimpan();
   const errEl = document.getElementById('login-error');
-  let ok = false, userId = null;
-  if(loginRoleSelected==='admin'){
-    const cred = STATE.accounts.admin;
-    ok = (u===cred.user && p===cred.pass);
-  } else {
-    const found = (STATE.accounts.wargaUsers||[]).find(a=>a.user===u && a.pass===p);
-    ok = !!found;
-    if(found) userId = found.id;
+  if(!simpan){ toast('Belum ada sidik jari terdaftar di HP ini'); return; }
+  try{
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const hasil = await navigator.credentials.get({
+      publicKey: {
+        challenge: challenge,
+        allowCredentials: [ { type:'public-key', id: bufferDariB64url(simpan.id) } ],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    });
+    if(!hasil) return;
+    selesaikanLogin(simpan.role === 'admin' ? 'admin' : 'warga', false);
+  }catch(e){
+    console.warn('Sidik jari / Face ID gagal', e);
+    if(errEl){ errEl.textContent = 'Sidik jari / Face ID gagal atau dibatalkan.'; errEl.style.display = 'block'; }
   }
-  if(ok){
-    localStorage.setItem(AUTH_KEY, JSON.stringify({role:loginRoleSelected, userId, loginAt:Date.now()}));
-    errEl.style.display = 'none';
-    document.getElementById('login-user').value = '';
-    document.getElementById('login-pass').value = '';
-    startApp();
-  }else{
-    errEl.textContent = 'Username atau password salah.';
-    errEl.style.display = 'block';
-  }
+}
+async function perbaruiTombolBiometrik(){
+  const btn = document.getElementById('login-bio-btn');
+  if(!btn) return;
+  const simpan = bioTersimpan();
+  if(!simpan || !(await bioDidukung())){ btn.style.display = 'none'; return; }
+  btn.style.display = 'block';
+  btn.textContent = '🫆 Buka dengan Sidik Jari / Face ID (' + (simpan.role === 'admin' ? 'Pengurus RT' : 'Warga') + ')';
 }
 
 function doLogout(){
@@ -6916,15 +7029,17 @@ function initAuth(){
   // kop surat resmi) — sebelumnya src cuma diisi di dalam startApp(), yang baru
   // jalan SETELAH login sukses, jadi layar login selalu menampilkan lingkaran kosong.
   document.getElementById('login-logo').src = LOGO_SRC;
-  // Muat daftar akun dari HP ini dulu (tanpa nunggu loadState() penuh) supaya layar
-  // login sudah bisa mencocokkan username/password sesuai yang terakhir disimpan.
+  // Muat PIN dari HP ini dulu (tanpa nunggu loadState() penuh) supaya layar
+  // login sudah bisa mencocokkan PIN sesuai yang terakhir disimpan pengurus.
   preloadAccounts();
   const auth = getAuth();
-  if(auth && (auth.role==='admin' || auth.role==='warga')){
-    startApp();
-  }else{
-    document.getElementById('login-screen').classList.remove('hidden');
-  }
+  const adaSesi = !!(auth && (auth.role==='admin' || auth.role==='warga'));
+  // Sesi tersimpan: peran terakhir diingat, jadi tinggal memasukkan PIN.
+  setLoginRole(adaSesi ? auth.role : 'admin');
+  const sub = document.getElementById('login-subtitle');
+  if(sub) sub.textContent = adaSesi ? 'Masukkan PIN untuk melanjutkan' : 'Masuk dengan PIN';
+  document.getElementById('login-screen').classList.remove('hidden');
+  perbaruiTombolBiometrik();
 }
 
 /* ============ LAPORAN DATA KELUARGA (khusus akun Warga) ============
