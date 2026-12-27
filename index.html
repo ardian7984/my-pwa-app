@@ -683,6 +683,7 @@
   <div class="view hidden" id="view-laporan">
     <div id="lap-pengumuman-banner"></div>
     <div id="lap-agenda"></div>
+    <div id="lap-caos-pemut"></div>
     <div class="card" style="background:var(--primary-tint);margin-bottom:14px;">
       <div style="font-size:12.5px;color:var(--primary-dark);line-height:1.5;">
         🔒 Nomor NIK ditampilkan sebagian saja (6 digit depan) untuk menjaga privasi warga.
@@ -730,7 +731,7 @@
 
   <!-- NOTULEN RAPAT -->
   <div class="view hidden" id="view-notulen">
-    <div class="hero-card violet">
+    <div class="hero-card violet menu-admin-only">
       <div class="hero-label">📝 Notulen rapat</div>
       <div class="hero-amount" style="font-size:23px;line-height:1.2;">Ketik atau rekam suara</div>
       <div class="hero-note">Suara rapat langsung jadi teks, lalu tinggal dicetak atau jadi PDF</div>
@@ -1254,8 +1255,11 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
       <button class="menu-item menu-admin-only" onclick="closeSheet('sheet-menu'); goto('undangan')">
         <span class="mi-ico">🗓️</span><span><b>Undangan Kumpulan</b><small>Caos pemut, rapat, kerja bakti</small></span>
       </button>
-      <button class="menu-item" onclick="closeSheet('sheet-menu'); openSheet('sheet-pranoto')">
+      <button class="menu-item menu-admin-only" onclick="closeSheet('sheet-menu'); openSheet('sheet-pranoto')">
         <span class="mi-ico">📋</span><span><b>Naskah MC Malam Minggu Legi</b><small>Pranoto adicoro sarasehan warga</small></span>
+      </button>
+      <button class="menu-item" id="menu-caos-warga" style="display:none;" onclick="closeSheet('sheet-menu'); openCaosPemutWarga()">
+        <span class="mi-ico">🗓️</span><span><b>Caos Pemut</b><small>Undangan kumpulan malam Minggu Legi</small></span>
       </button>
       <button class="menu-item" onclick="closeSheet('sheet-menu'); openPengumumanList()">
         <span class="mi-ico">📢</span><span><b>Pengumuman</b><small>Informasi untuk warga</small></span>
@@ -1310,6 +1314,15 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
       <p>Mekaten saking kawulo. Menawi wonten atur engkang kirang mranani dumateng penggalih panjenengan sedoyo, kulo nyuwun agunging pangapunten.</p>
       <p><b>Wassalamualaikum Wr. Wb.</b></p>
     </article>
+  </div>
+</div>
+
+<!-- SHEET: caos pemut untuk warga (hanya lihat) -->
+<div class="sheet-backdrop hidden" id="sheet-caos-warga" onclick="closeOnBackdrop(event,'sheet-caos-warga')">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header"><div class="sheet-title">🗓️ Caos Pemut</div><button class="icon-btn" onclick="closeSheet('sheet-caos-warga')" aria-label="Tutup caos pemut">✕</button></div>
+    <div id="caos-warga-list"></div>
   </div>
 </div>
 
@@ -6475,7 +6488,7 @@ function setText(id, value){
   const el = document.getElementById(id);
   if(el) el.textContent = value;
 }
-function openMenuLain(){ openSheet('sheet-menu'); }
+function openMenuLain(){ perbaruiMenuCaosPemut(); openSheet('sheet-menu'); }
 
 /* ============ TAB "SAMPAH": BANK SAMPAH + SEDEKAH → KAS RT ============
    Satu halaman untuk semua urusan sampah:
@@ -6767,6 +6780,16 @@ function renderNotulenList(){
     const tglTxt = n.tanggal
       ? new Date(n.tanggal+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'})
       : new Date(n.tgl||Date.now()).toLocaleDateString('id-ID');
+    // Warga hanya melihat HASIL TULISAN notulen (tidak bisa membuat/mengubah).
+    if(CURRENT_ROLE !== 'admin'){
+      const isiTeks = [n.isi, n.keputusan].filter(Boolean).join('\n\n');
+      return `
+      <div class="card" style="cursor:pointer;margin-bottom:10px;" onclick="viewNotulen('${n.id}')">
+        <div style="font-weight:700;font-size:14px;">${escapeHTML(n.judul||'Notulen rapat')}</div>
+        <div style="font-size:11.5px;color:var(--ink-soft);margin-top:3px;">${tglTxt}${n.tempat?(' · '+escapeHTML(n.tempat)):''}</div>
+        ${isiTeks ? `<div style="font-size:13px;white-space:pre-wrap;line-height:1.55;margin-top:8px;">${escapeHTML(isiTeks)}</div>` : '<div style="font-size:12.5px;color:var(--ink-soft);margin-top:8px;">(belum ada isi notulen)</div>'}
+      </div>`;
+    }
     const adminActions = CURRENT_ROLE==='admin' ? `
       <div class="swipe-actions">
         <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); editNotulen('${n.id}')">✏️ Edit</button>
@@ -7398,9 +7421,74 @@ function maskNIK(nik){
   return s.slice(0,6) + '*'.repeat(s.length-6);
 }
 
+/* ---- CAOS PEMUT untuk WARGA ----
+   Undangan Caos Pemut (kumpulan malam Minggu Legi) ditampilkan ke warga
+   HANYA mulai 7 hari (seminggu) sebelum tanggal acara sampai hari-H, dan
+   hanya bisa dilihat/dibagikan (tidak bisa diubah). */
+function caosPemutDalamSepekan(){
+  const kini = new Date();
+  const awalHariIni = new Date(kini.getFullYear(), kini.getMonth(), kini.getDate()).getTime();
+  const batas = awalHariIni + 7 * 24 * 3600 * 1000;
+  return (STATE.undangan || [])
+    .filter(u=> (u.jenis || 'caos_pemut') === 'caos_pemut')
+    .filter(u=>{
+      const t = new Date(u.tanggalAcara).getTime();
+      return !isNaN(t) && t >= awalHariIni && t <= batas;
+    })
+    .sort((a,b)=> new Date(a.tanggalAcara) - new Date(b.tanggalAcara));
+}
+function perbaruiMenuCaosPemut(daftar){
+  const btn = document.getElementById('menu-caos-warga');
+  if(!btn) return;
+  const ada = (daftar || caosPemutDalamSepekan()).length > 0;
+  btn.style.display = (CURRENT_ROLE === 'warga' && ada) ? '' : 'none';
+}
+function renderCaosPemutWarga(){
+  const el = document.getElementById('lap-caos-pemut');
+  const daftar = (CURRENT_ROLE === 'warga') ? caosPemutDalamSepekan() : [];
+  if(el){
+    el.innerHTML = daftar.length === 0 ? '' : daftar.map(u=>{
+      const tgl = new Date(u.tanggalAcara);
+      return `
+      <div class="announce-banner" onclick="openCaosPemutWarga()">
+        <div class="picon">🗓️</div>
+        <div style="flex:1;min-width:0;">
+          <div class="eyebrow">Caos Pemut · kumpulan warga</div>
+          <div class="judul">${fmtTanggalIndo(tgl)}</div>
+          <div class="isi">${escapeHTML(u.jam || '19.30 WIB')} · ${escapeHTML(u.tempat || 'Serambi Masjid At-Taqwa lama')}${u.penyelenggara ? (' · Penyelenggara: ' + escapeHTML(u.penyelenggara)) : ''}</div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  perbaruiMenuCaosPemut(daftar);
+}
+function openCaosPemutWarga(){
+  const el = document.getElementById('caos-warga-list');
+  if(!el) return;
+  const daftar = caosPemutDalamSepekan();
+  if(daftar.length === 0){
+    el.innerHTML = '<div class="empty" style="padding:26px 16px;font-size:13px;">Belum ada Caos Pemut dalam 7 hari ke depan.</div>';
+  } else {
+    el.innerHTML = daftar.map(u=>{
+      const tgl = new Date(u.tanggalAcara);
+      return `
+      <div class="card" style="margin-bottom:10px;">
+        <div style="font-weight:700;font-size:14px;">🗓️ Caos Pemut — ${fmtTanggalIndo(tgl)}</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);margin-top:3px;">${escapeHTML(u.jam || '19.30 WIB')} · ${escapeHTML(u.tempat || 'Serambi Masjid At-Taqwa lama')}</div>
+        <div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px;">Penyelenggara: ${escapeHTML(u.penyelenggara || '-')}</div>
+        <div class="swipe-actions">
+          <button class="btn btn-primary btn-sm" onclick="closeSheet('sheet-caos-warga'); reopenUndangan('${u.id}')">👁️ Lihat undangan</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  openSheet('sheet-caos-warga');
+}
+
 function renderLaporanWarga(){
   renderPengumumanBanner();
   renderAgendaTerdekat();
+  renderCaosPemutWarga();
   const elList = document.getElementById('laporan-list');
   if(!elList) return;
   const q = (document.getElementById('lap-search').value||'').trim().toLowerCase();
@@ -7414,11 +7502,20 @@ function renderLaporanWarga(){
       (w.anggota||[]).some(a=>(a.nama||'').toLowerCase().includes(q))
     );
   }
+  const kasMasukWarga = getKasRTLedger().reduce((s,x)=> s + (x.jumlah||0), 0);
+  const kasKeluarWarga = totalPengeluaran();
   const kasSummary = `
-    <div class="card" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
-      <div>
-        <div style="font-size:12px;color:var(--ink-soft);">💰 Total kas RT (dari pindahan tabungan bank sampah)</div>
-        <div class="mono" style="font-size:16px;font-weight:700;">${rupiah(kasRTTotal())}</div>
+    <div class="card" style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div>
+          <div style="font-size:12px;color:var(--ink-soft);">💰 Laporan Kas RT (hanya lihat)</div>
+          <div class="mono" style="font-size:16px;font-weight:700;">${rupiah(kasRTTotal())}</div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="openKasRT()">Lihat laporan</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:12px;color:var(--ink-soft);">
+        <span>Masuk: <b style="color:#047857;">${rupiah(kasMasukWarga)}</b></span>
+        <span>Keluar: <b style="color:var(--warn);">${rupiah(kasKeluarWarga)}</b></span>
       </div>
     </div>`;
   if(list.length===0){

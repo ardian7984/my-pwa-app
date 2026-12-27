@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji tampilan warga</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #scratch{position:absolute;left:-9999px;top:0;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="scratch">
+  <div id="lap-caos-pemut"></div>
+  <button id="menu-caos-warga"></button>
+  <div id="caos-warga-list"></div>
+  <div id="notulen-list"></div>
+  <div id="kasrt-total"></div>
+  <div id="kasrt-masuk"></div>
+  <div id="kasrt-keluar"></div>
+  <div id="kasrt-list"></div>
+</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+
+(async function(){
+  let code = '', html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Bagian halaman & kode', 'hdr');
+  check('menu Naskah MC (Pranoto Adicoro) kini khusus pengurus', /menu-item menu-admin-only" onclick="closeSheet\('sheet-menu'\); openSheet\('sheet-pranoto'\)"/.test(html));
+  check('menu Caos Pemut untuk warga ada (awalnya tersembunyi)', html.indexOf('id="menu-caos-warga"') >= 0 && /menu-caos-warga" style="display:none;"/.test(html));
+  check('banner caos pemut di halaman warga ada', html.indexOf('id="lap-caos-pemut"') >= 0);
+  check('lembar caos pemut warga ada', html.indexOf('id="sheet-caos-warga"') >= 0);
+  check('hero "Ketik atau rekam suara" khusus pengurus', /hero-card violet menu-admin-only/.test(html));
+  check('laporan kas RT warga: tertulis hanya lihat + tombol lihat laporan',
+        code.indexOf('Laporan Kas RT (hanya lihat)') >= 0 && /onclick="openKasRT\(\)"/.test(html));
+  check('halaman warga memanggil renderCaosPemutWarga', /renderLaporanWarga\(\)\{[\s\S]{0,200}renderCaosPemutWarga\(\)/.test(code));
+
+  function potong(mulai, akhir){
+    const a = code.indexOf(mulai);
+    if(a < 0) return '';
+    const b = code.indexOf(akhir, a);
+    return b < 0 ? '' : code.slice(a, b);
+  }
+  const blokCaos = potong('/* ---- CAOS PEMUT untuk WARGA ----', 'function renderLaporanWarga(){');
+  const blokNotulen = potong('function renderNotulenList(){', 'function openBuatNotulen(){');
+  const blokKas = potong('/* ---- PENGELUARAN KAS RT ----', 'function sedekahTotal(){');
+  const blokKasList = potong('function renderKasRTList(){', 'function shareKasRTWA(){');
+  check('bagian caos pemut ditemukan (' + blokCaos.length + ')', blokCaos.length > 0);
+  check('bagian notulen ditemukan (' + blokNotulen.length + ')', blokNotulen.length > 0);
+  check('bagian kas ditemukan (' + blokKas.length + ' / ' + blokKasList.length + ')', blokKas.length > 0 && blokKasList.length > 0);
+
+  let CURRENT_ROLE = 'warga';
+  const STATE = {
+    profil:{ namaSingkat:'RT 01' },
+    undangan: [],
+    notulen: [],
+    pengeluaran: [],
+    warga: []
+  };
+  function escapeHTML(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function rupiah(n){ return 'Rp' + Math.round(Number(n)||0).toLocaleString('id-ID'); }
+  function setText(id, val){ const el = document.getElementById(id); if(el) el.textContent = val; }
+  function monthKey(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+  function fmtTanggalIndo(d){ return d.toLocaleDateString('id-ID',{weekday:'long', day:'numeric', month:'long', year:'numeric'}); }
+  function openSheet(){} function closeSheet(){}
+  let reopenId = ''; function reopenUndangan(id){ reopenId = id; }
+  function getKasRTLedger(){ return [{ tgl:'2026-01-05T10:00:00.000Z', wargaId:'w1', kepala:'SUNARDI', jumlah:100000, tujuan:'sedekah', keterangan:'' }]; }
+  function sortedNotulen(){ return STATE.notulen; }
+
+  try{
+    eval(blokCaos);
+    eval(blokKas);
+    eval(blokKasList);
+    eval(blokNotulen);
+    check('eval bagian caos, kas & notulen OK', true);
+  }catch(e){
+    check('eval bagian caos, kas & notulen OK (' + e.message + ')', false);
+    return;
+  }
+
+  // Siapkan undangan contoh: 3 hari lagi (caos), 10 hari lagi (caos), kemarin (caos), 2 hari lagi (rapat)
+  const hari = n => { const d = new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate() + n); d.setHours(19,30,0,0); return d.toISOString(); };
+  STATE.undangan = [
+    { id:'u-dekat', jenis:'caos_pemut', tanggalAcara: hari(3), penyelenggara:'Bp. Ardian' },
+    { id:'u-jauh',  jenis:'caos_pemut', tanggalAcara: hari(10), penyelenggara:'Bp. Jauh' },
+    { id:'u-lewat', jenis:'caos_pemut', tanggalAcara: hari(-1), penyelenggara:'Bp. Lewat' },
+    { id:'u-rapat', jenis:'rapat',     tanggalAcara: hari(2), judul:'Rapat RT' }
+  ];
+
+  log('', null);
+  log('== Caos pemut muncul seminggu sebelum tanggal', 'hdr');
+  const dalam = caosPemutDalamSepekan();
+  check('hanya caos pemut dalam 7 hari ke depan (dapat ' + dalam.length + ')',
+        dalam.length === 1 && dalam[0].id === 'u-dekat');
+  check('yang 10 hari lagi belum muncul', !dalam.some(u=>u.id==='u-jauh'));
+  check('yang sudah lewat tidak muncul', !dalam.some(u=>u.id==='u-lewat'));
+  check('undangan rapat tidak ikut', !dalam.some(u=>u.id==='u-rapat'));
+
+  CURRENT_ROLE = 'warga';
+  renderCaosPemutWarga();
+  const banner = document.getElementById('lap-caos-pemut').innerHTML;
+  check('banner caos pemut tampil untuk warga', banner.indexOf('Caos Pemut') >= 0 && banner.indexOf('Bp. Ardian') >= 0);
+  check('menu Caos Pemut tampil untuk warga dalam masa sepekan', document.getElementById('menu-caos-warga').style.display === '');
+  openCaosPemutWarga();
+  check('daftar caos pemut berisi tombol Lihat undangan (tanpa tombol ubah)',
+        document.getElementById('caos-warga-list').innerHTML.indexOf('Lihat undangan') >= 0 &&
+        document.getElementById('caos-warga-list').innerHTML.indexOf('Edit') < 0);
+
+  CURRENT_ROLE = 'admin';
+  renderCaosPemutWarga();
+  check('admin: banner caos pemut warga tidak tampil', document.getElementById('lap-caos-pemut').innerHTML === '');
+  check('admin: menu Caos Pemut tidak tampil', document.getElementById('menu-caos-warga').style.display === 'none');
+
+  CURRENT_ROLE = 'warga';
+  const simpanUndangan = STATE.undangan;
+  STATE.undangan = [simpanUndangan[1]];   // hanya yang 10 hari lagi
+  renderCaosPemutWarga();
+  check('belum seminggu: banner & menu caos pemut tidak tampil',
+        document.getElementById('lap-caos-pemut').innerHTML === '' &&
+        document.getElementById('menu-caos-warga').style.display === 'none');
+  STATE.undangan = simpanUndangan;
+
+  log('', null);
+  log('== Notulen untuk warga: hanya hasil tulisan', 'hdr');
+  STATE.notulen = [{ id:'n1', judul:'Rapat Iuran', tanggal:'2026-02-01', tempat:'Serambi', sumber:'suara',
+                     isi:'Iuran tetap Rp20.000 dan kas dipakai santunan.', keputusan:'Disepakati bulat.' }];
+  CURRENT_ROLE = 'warga';
+  renderNotulenList();
+  let nl = document.getElementById('notulen-list').innerHTML;
+  check('warga melihat isi tulisan notulen', nl.indexOf('Iuran tetap Rp20.000') >= 0 && nl.indexOf('Disepakati bulat') >= 0);
+  check('warga tidak melihat tombol Edit/Hapus atau penanda suara',
+        nl.indexOf('Edit') < 0 && nl.indexOf('Hapus') < 0 && nl.indexOf('Suara') < 0);
+  CURRENT_ROLE = 'admin';
+  renderNotulenList();
+  nl = document.getElementById('notulen-list').innerHTML;
+  check('pengurus tetap melihat tombol Edit/Hapus', nl.indexOf('editNotulen') >= 0 && nl.indexOf('hapusNotulen') >= 0);
+
+  log('', null);
+  log('== Laporan Kas RT untuk warga: hanya lihat', 'hdr');
+  STATE.pengeluaran = [{ id:'p1', tgl:'2026-01-20', kategori:'santunan', nominal:30000, penerima:'Bu Sri', keterangan:'Santunan duka' }];
+  CURRENT_ROLE = 'warga';
+  kasRTFilter = 'semua';
+  renderKasRTList();
+  let kl = document.getElementById('kasrt-list').innerHTML;
+  check('warga melihat rincian kas (masuk & pengeluaran)', kl.indexOf('Sedekah sampah') >= 0 && kl.indexOf('Santunan / Sosial') >= 0);
+  check('warga tidak melihat tombol Edit/Hapus di Buku Kas RT', kl.indexOf('openCatatPengeluaran') < 0 && kl.indexOf('hapusPengeluaran') < 0);
+  check('ringkasan kas tetap tampil (masuk, keluar, saldo)', document.getElementById('kasrt-masuk').textContent === 'Rp100.000' &&
+        document.getElementById('kasrt-keluar').textContent === 'Rp30.000' && document.getElementById('kasrt-total').textContent === 'Rp70.000');
+  CURRENT_ROLE = 'admin';
+  renderKasRTList();
+  kl = document.getElementById('kasrt-list').innerHTML;
+  check('pengurus tetap bisa edit/hapus pengeluaran', kl.indexOf('openCatatPengeluaran') >= 0 && kl.indexOf('hapusPengeluaran') >= 0);
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>
