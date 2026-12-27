@@ -88,6 +88,8 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   function confirm(){ return confirmJawab; }
   let simpanCount = 0;
   function saveState(){ simpanCount++; }
+  // preloadAccounts ada di bagian lain index.html — cukup panggil default PIN.
+  function preloadAccounts(){ ensureDefaultAccounts(); }
 
   try{
     eval(blokAkun);
