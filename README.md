@@ -60,9 +60,21 @@ kas ke WhatsApp.
 **Notulen** — buat notulen rapat dengan dua cara:
 - **Ketik** seperti biasa.
 - **Rekam suara** — memakai SpeechRecognition bawaan HP/browser (Android/Chrome
-  mendukung penuh); ucapan langsung menjadi teks di kolom Pembahasan atau
-  Keputusan (kolom terakhir yang diketuk). Kalau perangkat tidak mendukung,
+  mendukung penuh); ucapan langsung menjadi teks di kolom Pembahasan,
+  Keputusan, atau Tindak lanjut (kolom terakhir yang diketuk). Bisa **dijeda
+  lalu dilanjut** tanpa kehilangan teks. Kalau perangkat tidak mendukung,
   aplikasi memberi tahu dan menyarankan tombol mikrofon di keyboard HP.
+
+Notulen kini juga punya (terinspirasi pola aplikasi notulen/dikte *OpenWhispr*,
+dengan mesin sendiri dan tetap tanpa server):
+- **Kamus nama & istilah** — nama pengurus/warga dan istilah RT otomatis
+  membetulkan salah dengar; bisa ditambah manual.
+- **Perintah suara** — ucapkan "koma", "titik", "titik dua", "tanda tanya",
+  "tanda seru", atau "baris baru" saat mendikte.
+- **Rapikan teks** — buang kata pengisi (eee, ehm, anu), rapikan spasi, tanda
+  baca, kapitalisasi, dan betulkan nama lewat kamus.
+- **Susun otomatis** — memilah kalimat menjadi Pembahasan, Keputusan, dan
+  Tindak lanjut, lalu ketiganya ikut ke PDF/Word/WA.
 
 Notulen bisa dicetak/PDF dengan kop surat RT, disalin sebagai teks, diunduh
 sebagai Word (.docx), atau dikirim ke WhatsApp.

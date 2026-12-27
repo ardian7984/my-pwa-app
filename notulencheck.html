@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji notulen (kamus, perintah suara, susun otomatis)</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #scratch{position:absolute;left:-9999px;top:0;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="scratch">
+  <input id="nt-judul"><input type="date" id="nt-tanggal"><input type="time" id="nt-waktu">
+  <input id="nt-tempat"><input id="nt-pemimpin"><input id="nt-notulis"><input id="nt-peserta">
+  <textarea id="nt-isi"></textarea><textarea id="nt-keputusan"></textarea><textarea id="nt-tindak"></textarea>
+  <textarea id="nt-kamus"></textarea>
+  <div id="nt-rec-status"></div><div id="nt-rec-timer"></div><div id="nt-rec-target"></div>
+  <button id="nt-mic"></button><button id="nt-jeda"></button>
+  <div id="nt-voice-note"></div>
+  <button id="nt-mode-ketik"></button><button id="nt-mode-suara"></button>
+  <div id="nt-voice-panel"></div>
+  <div id="notulen-content"></div>
+  <div id="notulen-list"></div>
+</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+
+(async function(){
+  let code = '', html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Bagian halaman', 'hdr');
+  check('tombol Susun otomatis ada', html.indexOf('susunNotulenOtomatis()') >= 0);
+  check('tombol Jeda rekaman ada', html.indexOf('jedaNotulenVoice()') >= 0 && html.indexOf('id="nt-jeda"') >= 0);
+  check('isian Tindak lanjut ada', html.indexOf('id="nt-tindak"') >= 0);
+  check('kamus nama & istilah ada', html.indexOf('id="nt-kamus"') >= 0 && html.indexOf('simpanKamusNotulen()') >= 0 && html.indexOf('isiKamusDariWarga()') >= 0);
+  check('kamus dipakai saat merekam (koreksiKamus di onresult)', /if\(res\.isFinal\)\{[\s\S]{0,160}koreksiKamus/.test(code));
+  check('perintah suara dipakai saat merekam', /gantiPerintahSuara\(txt\)/.test(code));
+
+  const a = code.indexOf('/* ============ NOTULEN RAPAT');
+  const b = code.indexOf('/* ============ RENDER ALL ============ */', a);
+  if(a < 0 || b < 0){ log('Bagian notulen tidak ditemukan (a=' + a + ', b=' + b + ')', 'bad'); return; }
+  const blok = code.slice(a, b);
+  log('Bagian notulen: ' + blok.length + ' karakter', 'hdr');
+
+  let CURRENT_ROLE = 'admin';
+  const STATE = {
+    profil:{ namaSingkat:'RT 01', ketua:'KUSWANDI', kelurahan:'KEPEK' },
+    warga: [{ kepala:'SUNARDI', anggota:[{ nama:'DEWI SARTIKA' }] }],
+    notulen: [],
+    pengumuman: []
+  };
+  function escapeHTML(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  let toastTerakhir = ''; function toast(m){ toastTerakhir = m; }
+  function confirm(){ return true; }
+  let urut = 0; function uid(){ return 'id-' + (++urut); }
+  let simpanCount = 0; function saveState(){ simpanCount++; }
+  let antrean = []; function queuePush(e, o, r){ antrean.push({ e, o, r }); }
+  let dihapus = []; function markDeleted(e, id){ dihapus.push({ e, id }); }
+  function toInputDate(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+  function romanMonth(m){ return ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][m]; }
+  function setText(id, val){ const el = document.getElementById(id); if(el) el.textContent = val; }
+  function openSheet(){} function closeSheet(){}
+  function openWA(u){ window._wa = u; }
+  function copyTextToClipboard(t){ window._salin = t; }
+  function cetakPDF(){} function buildKopSuratOfficial(){ return ''; }
+
+  try{
+    eval(blok);
+    check('eval bagian notulen OK', true);
+  }catch(e){
+    check('eval bagian notulen OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Perintah suara saat mendikte', 'hdr');
+  check('"selesai koma besok titik" → "' + gantiPerintahSuara('selesai koma besok titik') + '"',
+        gantiPerintahSuara('selesai koma besok titik') === 'selesai, besok.');
+  check('"catatan titik dua penting baris baru rapat" diubah',
+        gantiPerintahSuara('catatan titik dua penting baris baru rapat') === 'catatan: penting\nrapat');
+
+  log('', null);
+  log('== Kamus nama & istilah', 'hdr');
+  document.getElementById('nt-kamus').value = 'BAGAS WIRANATA\nCaos Pemut';
+  simpanKamusNotulen();
+  check('kamus tersimpan di HP', (localStorage.getItem('rt-app-kamus-notulen') || '').indexOf('BAGAS WIRANATA') >= 0);
+  document.getElementById('nt-kamus').value = '';
+  renderKamusNotulen();
+  check('kamus tampil kembali di formulir', document.getElementById('nt-kamus').value.indexOf('Caos Pemut') >= 0);
+  check('nama pengurus salah dengar dibetulkan: "' + koreksiKamus('pak kuswandy hadir') + '"',
+        koreksiKamus('pak kuswandy hadir') === 'pak KUSWANDI hadir');
+  check('nama warga salah dengar dibetulkan: "' + koreksiKamus('sunaradi dan dewi sartika') + '"',
+        koreksiKamus('sunaradi dan dewi sartika') === 'SUNARDI dan DEWI SARTIKA');
+  check('kata biasa tidak ikut diubah', koreksiKamus('rapat membahas iuran warga') === 'rapat membahas iuran warga');
+  document.getElementById('nt-kamus').value = '';
+  isiKamusDariWarga();
+  check('tombol tambah dari data warga mengisi nama warga',
+        document.getElementById('nt-kamus').value.indexOf('SUNARDI') >= 0 && document.getElementById('nt-kamus').value.indexOf('DEWI SARTIKA') >= 0);
+
+  log('', null);
+  log('== Rapikan teks', 'hdr');
+  const kotor = 'eee iuran tetap ehm dua puluh ribu titik pak kuswandy setuju';
+  const bersih = bersihkanTeksNotulenLanjut(gantiPerintahSuara(kotor));
+  check('kata pengisi dibuang & kapital: "' + bersih + '"',
+        bersih.indexOf('eee') < 0 && bersih.indexOf('ehm') < 0 && bersih.charAt(0) === 'I' && bersih.indexOf('KUSWANDI') >= 0);
+  check('tanda baca dirapikan (titik → ".", spasi benar)',
+        bersih.indexOf('.') >= 0 && bersih.indexOf(' .') < 0);
+  document.getElementById('nt-isi').value = '  halo    dunia ,apa kabar  ';
+  document.getElementById('nt-keputusan').value = 'disepakati iuran naik';
+  rapikanTeksNotulen();
+  check('Rapikan teks memperbaiki spasi & kapital', document.getElementById('nt-isi').value === 'Halo dunia, apa kabar');
+  check('Rapikan teks mengkapitalkan keputusan', document.getElementById('nt-keputusan').value === 'Disepakati iuran naik');
+
+  log('', null);
+  log('== Susun otomatis (pembahasan / keputusan / tindak lanjut)', 'hdr');
+  document.getElementById('nt-isi').value = 'Pak kuswandy membuka rapat pukul tujuh. Disepakati iuran tetap dua puluh ribu rupiah. Besok akan dikerjakan kerja bakti di gang tengah. Bendahara menyiapkan kas untuk santunan.';
+  document.getElementById('nt-keputusan').value = '';
+  document.getElementById('nt-tindak').value = '';
+  susunNotulenOtomatis();
+  const isi = document.getElementById('nt-isi').value;
+  const kep = document.getElementById('nt-keputusan').value;
+  const tin = document.getElementById('nt-tindak').value;
+  check('pembahasan terpisah ke Pembahasan', isi.indexOf('membuka rapat') >= 0 && isi.indexOf('Disepakati') < 0);
+  check('kalimat keputusan masuk Keputusan', kep.indexOf('Disepakati iuran tetap') >= 0 && kep.indexOf('membuka rapat') < 0);
+  check('kalimat rencana masuk Tindak lanjut', tin.indexOf('Besok akan dikerjakan') >= 0);
+  check('kata benda biasa "Bendahara menyiapkan kas" tetap di pembahasan', isi.indexOf('Bendahara menyiapkan') >= 0);
+  check('nama salah dengar sudah dibetulkan saat menyusun', (isi + kep + tin).indexOf('KUSWANDI') >= 0);
+
+  log('', null);
+  log('== Simpan & tampilkan notulen', 'hdr');
+  document.getElementById('nt-judul').value = 'Rapat Iuran Februari';
+  document.getElementById('nt-tanggal').value = '2026-02-01';
+  document.getElementById('nt-waktu').value = '19:30';
+  document.getElementById('nt-tempat').value = 'Serambi';
+  document.getElementById('nt-pemimpin').value = 'KUSWANDI';
+  document.getElementById('nt-notulis').value = 'Bagas';
+  document.getElementById('nt-peserta').value = '20 warga';
+  document.getElementById('nt-tindak').value = 'Kerja bakti Minggu pagi';
+  simpanNotulen();
+  const n = STATE.notulen[0];
+  check('notulen tersimpan dengan Tindak lanjut', !!n && n.tindakLanjut === 'Kerja bakti Minggu pagi');
+  check('ikut dikirim ke sinkron', antrean.some(x=> x.e === 'notulen' && x.o === 'upsert'));
+  const htmlNot = buildNotulenHTML(n);
+  check('PDF/Word memuat bagian C. TINDAK LANJUT', htmlNot.indexOf('C. TINDAK LANJUT') >= 0 && htmlNot.indexOf('Kerja bakti Minggu pagi') >= 0);
+  const plain = buildNotulenPlain(n);
+  check('teks WA memuat TINDAK LANJUT', plain.indexOf('*TINDAK LANJUT*') >= 0 && plain.indexOf('Kerja bakti Minggu pagi') >= 0);
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>

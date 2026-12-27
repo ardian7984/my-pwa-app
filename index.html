@@ -1448,11 +1448,15 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
         <div class="mini-note" id="nt-rec-timer">Tekan mikrofon, lalu bicara seperti biasa.</div>
         <div class="mini-note" id="nt-rec-target" style="margin-top:2px;">Teks masuk ke: Pembahasan</div>
       </div>
+      <button class="btn btn-outline btn-sm" id="nt-jeda" onclick="jedaNotulenVoice()" style="display:none;width:auto;">⏸ Jeda</button>
     </div>
     <div class="mini-note" id="nt-voice-note" style="display:none;margin-top:10px;"></div>
 
     <div class="btn-row" style="margin-top:10px;">
+      <button class="btn btn-primary btn-sm" onclick="susunNotulenOtomatis()" style="flex:1;">✨ Susun otomatis</button>
       <button class="btn btn-outline btn-sm" onclick="rapikanTeksNotulen()" style="flex:1;">🧹 Rapikan teks</button>
+    </div>
+    <div class="btn-row" style="margin-top:8px;">
       <button class="btn btn-outline btn-sm" onclick="bersihkanTeksNotulen()" style="flex:1;">🗑️ Kosongkan</button>
     </div>
 
@@ -1460,6 +1464,18 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <textarea id="nt-isi" style="min-height:150px;" placeholder="Tulis pembahasan rapat di sini..."></textarea>
     <label>Keputusan / hasil rapat</label>
     <textarea id="nt-keputusan" style="min-height:90px;" placeholder="cth. Kas RT dipakai untuk santunan, iuran tetap Rp20.000"></textarea>
+    <label>Tindak lanjut <span style="font-weight:400;color:var(--ink-soft)">(opsional)</span></label>
+    <textarea id="nt-tindak" style="min-height:70px;" placeholder="cth. Kerja bakti Minggu pagi, bendahara menyiapkan kas"></textarea>
+
+    <details style="margin-top:16px;">
+      <summary style="font-weight:600;font-size:13px;cursor:pointer;">📖 Kamus nama &amp; istilah (membetulkan salah dengar)</summary>
+      <div class="mini-note" style="margin:6px 0;">Tulis satu nama/istilah per baris. Nama pengurus &amp; istilah RT sudah otomatis ikut. Kamus dipakai saat merekam &amp; saat merapikan teks.</div>
+      <textarea id="nt-kamus" style="min-height:90px;" placeholder="KUSWANDI&#10;BAGAS WIRANATA&#10;Caos Pemut"></textarea>
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="btn btn-outline btn-sm" onclick="simpanKamusNotulen()" style="flex:1;">Simpan kamus</button>
+        <button class="btn btn-outline btn-sm" onclick="isiKamusDariWarga()" style="flex:1;">Tambah dari data warga</button>
+      </div>
+    </details>
 
     <div style="margin-top:18px;">
       <button class="btn btn-primary" onclick="simpanNotulen()">Simpan notulen</button>
@@ -6748,11 +6764,20 @@ function hapusPengeluaran(id){
 
 /* ============ NOTULEN RAPAT ============
    Dua cara mengisi, sesuai kebutuhan di lapangan:
-   1. KETIK     — seperti biasa, pakai keyboard HP.
-   2. REKAM SUARA — memakai SpeechRecognition bawaan browser/HP (Android/Chrome
-      mendukung penuh). Suara diubah menjadi teks secara langsung sambil rapat
-      berjalan, jadi tidak perlu mengetik sambil mendengarkan. Teks otomatis
-      masuk ke kolom yang terakhir diketuk (Pembahasan atau Keputusan).
+    1. KETIK       — seperti biasa, pakai keyboard HP.
+    2. REKAM SUARA — memakai SpeechRecognition bawaan browser/HP (Android/Chrome
+       mendukung penuh); ucapan langsung menjadi teks di kolom Pembahasan,
+       Keputusan, atau Tindak lanjut (kolom terakhir yang diketuk).
+   Kemampuan tambahan (mengikuti pola aplikasi notulen/dikte OpenWhispr, tapi
+   tetap memakai mesin sendiri tanpa server):
+     • KAMUS NAMA & ISTILAH — nama warga/pengurus & istilah RT otomatis
+       membetulkan salah dengar (bisa ditambah manual).
+     • PERINTAH SUARA — "koma", "titik", "titik dua", "tanda tanya", "baris baru".
+     • JEDA & LANJUT — rekaman bisa dijeda lalu diteruskan tanpa kehilangan teks.
+     • RAPIKAN TEKS — buang kata pengisi (eee, ehm, anu), rapikan spasi, tanda
+       baca, dan kapitalisasi.
+     • SUSUN OTOMATIS — memilah kalimat menjadi Pembahasan, Keputusan, dan
+       Tindak lanjut.
    Catatan jujur: kalau perangkat/browser tidak punya mesin pengenal suara
    (mis. sebagian browser lama di iPhone), panel rekam akan memberi tahu dan
    pengguna bisa memakai tombol mikrofon di keyboard HP — hasilnya sama-sama
@@ -6763,6 +6788,146 @@ let notulenVoiceUsed = false;
 let ntTargetId = 'nt-isi';
 let ntRecog = null, ntListening = false, ntTimer = null, ntSeconds = 0;
 let ntBaseText = '', ntFinalAccum = '', ntInterim = '';
+let ntPaused = false;
+
+/* ---- KAMUS NAMA & ISTILAH ----
+   Diadaptasi dari pola "custom dictionary" (OpenWhispr): salah dengar nama
+   warga/pengurus atau istilah RT oleh pengenal suara otomatis dibetulkan.
+   Nama pengurus, nama warga, dan istilah RT ikut otomatis; pengguna bisa
+   menambah daftar sendiri (disimpan di HP ini). */
+const NOTULEN_KAMUS_KEY = 'rt-app-kamus-notulen';
+const ISTILAH_RT_BAWAAN = ['Kas RT','Bank Sampah','Sedekah Sampah','Caos Pemut','Sarasehan','Arisan','Kerja Bakti','Iuran','Notulen','Pengumuman','Ronda','Santunan','Posyandu','Tahlilan','Yasinan','Pengajian','Musyawarah','Karang Taruna'];
+function muatKamusNotulen(){
+  try{
+    const a = JSON.parse(localStorage.getItem(NOTULEN_KAMUS_KEY));
+    return Array.isArray(a) ? a.map(x=>String(x).trim()).filter(Boolean) : [];
+  }catch(e){ return []; }
+}
+function simpanKamusTersimpan(arr){
+  try{ localStorage.setItem(NOTULEN_KAMUS_KEY, JSON.stringify(arr)); }catch(e){}
+}
+function kamusUntukKoreksi(){
+  const nama = [], istilah = [];
+  const tambah = (arr, v)=>{
+    const s = String(v||'').trim();
+    if(s && !nama.includes(s) && !istilah.includes(s)) arr.push(s);
+  };
+  muatKamusNotulen().forEach(v=> tambah(nama, v));
+  tambah(nama, STATE.profil && STATE.profil.ketua);
+  (STATE.warga||[]).forEach(w=>{
+    tambah(nama, w.kepala);
+    (w.anggota||[]).forEach(a=> tambah(nama, a.nama));
+  });
+  ISTILAH_RT_BAWAAN.forEach(v=> tambah(istilah, v));
+  return { nama, istilah };
+}
+function batasLevenshtein(a, b, maks){
+  a = String(a); b = String(b);
+  if(Math.abs(a.length - b.length) > maks) return maks + 1;
+  const prev = new Array(b.length + 1);
+  for(let j=0; j<=b.length; j++) prev[j] = j;
+  for(let i=1; i<=a.length; i++){
+    let kiriAtas = prev[0];
+    prev[0] = i;
+    let barisMin = prev[0];
+    for(let j=1; j<=b.length; j++){
+      const atas = prev[j];
+      const biaya = a[i-1] === b[j-1] ? 0 : 1;
+      const v = Math.min(prev[j] + 1, prev[j-1] + 1, kiriAtas + biaya);
+      prev[j] = v;
+      kiriAtas = atas;
+      if(v < barisMin) barisMin = v;
+    }
+    if(barisMin > maks) return maks + 1;
+  }
+  return prev[b.length];
+}
+function koreksiKamus(teks){
+  const { nama, istilah } = kamusUntukKoreksi();
+  const peta = {};       // ejaan benar → bentuk baku (nama)
+  const daftar = [];     // kandidat koreksi salah dengar (nama + istilah)
+  const setIstilah = {};
+  const tambahKandidat = v=>{ if(v && !daftar.includes(v)) daftar.push(v); };
+  nama.forEach(k=>{
+    peta[k.toLowerCase()] = k;
+    tambahKandidat(k);
+    k.split(/\s+/).forEach(w=>{
+      if(w.length < 4) return;
+      if(!peta[w.toLowerCase()]) peta[w.toLowerCase()] = w;
+      tambahKandidat(w);
+    });
+  });
+  istilah.forEach(k=>{ setIstilah[k.toLowerCase()] = true; tambahKandidat(k); });
+  if(!daftar.length) return teks;
+  return String(teks||'').replace(/[A-Za-zÀ-ÿ]+/g, (w)=>{
+    const lw = w.toLowerCase();
+    if(peta[lw]) return peta[lw];                 // nama: ejaan benar → bentuk bakunya
+    if(lw.length < 4) return w;
+    const toleransi = lw.length <= 5 ? 1 : 2;
+    for(const k of daftar){
+      if(k.length < 4) continue;
+      if(k[0].toLowerCase() !== lw[0]) continue;
+      const jarak = batasLevenshtein(lw, k.toLowerCase(), toleransi);
+      if(jarak > toleransi) continue;
+      if(jarak === 0 && setIstilah[k.toLowerCase()]) return w;  // istilah yang sudah benar dibiarkan
+      return k;
+    }
+    return w;
+  });
+}
+// Perintah suara sederhana saat mendikte (seperti fitur dikte OpenWhispr):
+// "koma", "titik", "titik dua", "tanda tanya", "tanda seru", "baris baru".
+function gantiPerintahSuara(teks){
+  return String(teks||'')
+    .replace(/\btitik\s+dua\b/gi, ':')
+    .replace(/\btanda\s+tanya\b/gi, '?')
+    .replace(/\btanda\s+seru\b/gi, '!')
+    .replace(/\b(?:baris\s+baru|ganti\s+baris)\b/gi, '\n')
+    .replace(/\bkoma\b/gi, ',')
+    .replace(/\btitik\b/gi, '.');
+}
+// Pembersihan teks hasil rekaman: buang kata pengisi, rapikan spasi/tanda baca,
+// betulkan nama lewat kamus, kapitalisasi awal kalimat.
+function bersihkanTeksNotulenLanjut(teks){
+  let s = String(teks||'').replace(/\r/g,'');
+  s = s.replace(/\b(ehm+|eee+|emm+|hmm+|hehe+|hihi+)\b/gi, ' ');
+  s = s.replace(/\b(apa\s+namanya|gitu\s+ya|gitu|anu)\b/gi, ' ');
+  s = koreksiKamus(s);
+  s = s.replace(/[ \t]{2,}/g,' ');
+  s = s.replace(/\s+([,.!?;:])/g,'$1');
+  s = s.replace(/([,;:])(?=[A-Za-z])/g, '$1 ');
+  s = s.replace(/([.!?])(?=[A-Za-z])/g, '$1 ');
+  s = s.replace(/(^\s*|[.!?]\s+|\n\s*)([a-z])/g, (m,p1,p2)=> p1 + p2.toUpperCase());
+  return s.split('\n').map(l=> l.replace(/\s{2,}/g,' ').trim()).filter(Boolean).join('\n').trim();
+}
+function renderKamusNotulen(){
+  const el = document.getElementById('nt-kamus');
+  if(!el) return;
+  el.value = muatKamusNotulen().join('\n');
+}
+function simpanKamusNotulen(){
+  const el = document.getElementById('nt-kamus');
+  if(!el) return;
+  const daftar = [];
+  el.value.split('\n').map(s=>s.trim()).filter(Boolean).forEach(s=>{ if(!daftar.includes(s)) daftar.push(s); });
+  simpanKamusTersimpan(daftar);
+  el.value = daftar.join('\n');
+  toast('Kamus disimpan (' + daftar.length + ' nama/istilah)');
+}
+function isiKamusDariWarga(){
+  const el = document.getElementById('nt-kamus');
+  if(!el) return;
+  const ada = el.value.split('\n').map(s=>s.trim()).filter(Boolean);
+  let tambah = 0;
+  [STATE.profil && STATE.profil.ketua].concat((STATE.warga||[]).flatMap(w=> [w.kepala].concat((w.anggota||[]).map(a=>a.nama)))).forEach(n=>{
+    const s = String(n||'').trim();
+    if(s && !ada.includes(s)){ ada.push(s); tambah++; }
+  });
+  el.value = ada.join('\n');
+  toast(tambah > 0 ? (tambah + ' nama warga ditambahkan — tekan Simpan kamus') : 'Semua nama warga sudah ada di kamus');
+}
+const CUE_KEPUTUSAN = /\b(diputuskan|memutuskan|disepakati|menyepakati|disetujui|menyetujui|keputusan|hasil\s+rapat|ditetapkan|menetapkan|kesimpulan|dipilih|menjadi\s+keputusan)\b/i;
+const CUE_TINDAK = /\b(tindak\s*lanjut|akan\s+(?:dikerjakan|dibuat|diadakan|dilaksanakan|mengurus|menyiapkan|memperbaiki|dibagikan|dipasang)|paling\s+lambat|minggu\s+depan|bulan\s+depan|besok|nanti\s+(?:pagi|siang|sore|malam)|ditugaskan|ditunjuk|tolong|mohon)\b/i;
 
 function sortedNotulen(){
   const tgl = n => new Date(n.tanggal || n.tgl || 0).getTime() || 0;
@@ -6782,7 +6947,7 @@ function renderNotulenList(){
       : new Date(n.tgl||Date.now()).toLocaleDateString('id-ID');
     // Warga hanya melihat HASIL TULISAN notulen (tidak bisa membuat/mengubah).
     if(CURRENT_ROLE !== 'admin'){
-      const isiTeks = [n.isi, n.keputusan].filter(Boolean).join('\n\n');
+      const isiTeks = [n.isi, n.keputusan, n.tindakLanjut].filter(Boolean).join('\n\n');
       return `
       <div class="card" style="cursor:pointer;margin-bottom:10px;" onclick="viewNotulen('${n.id}')">
         <div style="font-weight:700;font-size:14px;">${escapeHTML(n.judul||'Notulen rapat')}</div>
@@ -6824,6 +6989,9 @@ function openBuatNotulen(){
   document.getElementById('nt-peserta').value = '';
   document.getElementById('nt-isi').value = '';
   document.getElementById('nt-keputusan').value = '';
+  document.getElementById('nt-tindak').value = '';
+  ntPaused = false;
+  renderKamusNotulen();
   ntTargetId = 'nt-isi';
   updateNotulenTargetLabel();
   setNotulenMode('ketik');
@@ -6845,6 +7013,9 @@ function editNotulen(id){
   document.getElementById('nt-peserta').value = n.peserta||'';
   document.getElementById('nt-isi').value = n.isi||'';
   document.getElementById('nt-keputusan').value = n.keputusan||'';
+  document.getElementById('nt-tindak').value = n.tindakLanjut||'';
+  ntPaused = false;
+  renderKamusNotulen();
   ntTargetId = 'nt-isi';
   updateNotulenTargetLabel();
   setNotulenMode('ketik');
@@ -6866,8 +7037,10 @@ function simpanNotulen(){
   const judul = document.getElementById('nt-judul').value.trim();
   const isi = document.getElementById('nt-isi').value.trim();
   const keputusan = document.getElementById('nt-keputusan').value.trim();
+  const tindakEl = document.getElementById('nt-tindak');
+  const tindakLanjut = tindakEl ? tindakEl.value.trim() : '';
   if(!judul){ toast('Isi judul / agenda rapat dulu'); return; }
-  if(!isi && !keputusan){ toast('Notulen masih kosong — ketik atau rekam dulu'); return; }
+  if(!isi && !keputusan && !tindakLanjut){ toast('Notulen masih kosong — ketik atau rekam dulu'); return; }
   stopNotulenVoice(true);
   const tanggal = document.getElementById('nt-tanggal').value || toInputDate(new Date());
   const fields = {
@@ -6877,8 +7050,8 @@ function simpanNotulen(){
     pemimpin: document.getElementById('nt-pemimpin').value.trim(),
     notulis: document.getElementById('nt-notulis').value.trim(),
     peserta: document.getElementById('nt-peserta').value.trim(),
-    isi, keputusan,
-    ringkasan: (isi || keputusan).replace(/\s+/g,' ').slice(0,150),
+    isi, keputusan, tindakLanjut,
+    ringkasan: (isi || keputusan || tindakLanjut).replace(/\s+/g,' ').slice(0,150),
     sumber: notulenVoiceUsed ? 'suara' : 'ketik'
   };
   let record = null;
@@ -6940,6 +7113,7 @@ function buildNotulenHTML(n){
     ${blok(n.isi)}
     <p style="font-weight:700;margin:14px 0 4px;">B. KEPUTUSAN / HASIL RAPAT</p>
     ${blok(n.keputusan)}
+    ${n.tindakLanjut ? `<p style="font-weight:700;margin:14px 0 4px;">C. TINDAK LANJUT</p>${blok(n.tindakLanjut)}` : ''}
     <p style="margin-top:20px;text-align:right;">${escapeHTML(STATE.profil.kelurahan)||''}, ${tglTtd}</p>
     <table style="width:100%;margin-top:14px;"><tr>
       <td style="width:50%;text-align:center;">Notulis<br><br><br><br><b style="text-decoration:underline;">( ${escapeHTML(n.notulis)||'.........................'} )</b></td>
@@ -6965,7 +7139,7 @@ ${n.isi||'-'}
 
 *KEPUTUSAN*
 ${n.keputusan||'-'}
-${n.nomor?('\n_Nomor: '+n.nomor+'_'):''}`;
+${n.tindakLanjut ? ('\n*TINDAK LANJUT*\n' + n.tindakLanjut + '\n') : ''}${n.nomor?('\n_Nomor: '+n.nomor+'_'):''}`;
 }
 function printNotulen(){ cetakPDF('notulen'); }
 function salinTeksNotulen(){
@@ -7000,14 +7174,16 @@ function setNotulenMode(mode){
       note.innerHTML = '⚠️ Perangkat/browser ini belum mendukung pengubah suara jadi teks otomatis. Pakai tombol <b>mikrofon di keyboard HP</b> saat mengetik — hasilnya sama-sama berupa teks. (Di Android/Chrome fitur rekam suara ini berjalan penuh.)';
     } else {
       note.style.display = 'block';
-      note.innerHTML = '🔒 Suara diproses oleh mesin pengenal suara bawaan HP/browser (bukan server aplikasi ini) dan perlu koneksi internet. Bicara dengan jelas, jarak ±20 cm dari mikrofon.';
+      note.innerHTML = '🔒 Suara diproses oleh mesin pengenal suara bawaan HP/browser (bukan server aplikasi ini) dan perlu koneksi internet. Bicara jelas ±20 cm dari mikrofon. Nama warga otomatis dibetulkan lewat <b>kamus</b>, dan perintah <b>koma / titik / titik dua / tanda tanya / baris baru</b> ikut diubah jadi tanda baca.';
     }
   }
   if(!isSuara) stopNotulenVoice(true);
 }
 function updateNotulenTargetLabel(){
   const el = document.getElementById('nt-rec-target');
-  if(el) el.textContent = 'Teks masuk ke: ' + (ntTargetId==='nt-keputusan' ? 'Keputusan / hasil rapat' : 'Pembahasan');
+  const nama = ntTargetId === 'nt-keputusan' ? 'Keputusan / hasil rapat'
+             : (ntTargetId === 'nt-tindak' ? 'Tindak lanjut' : 'Pembahasan');
+  if(el) el.textContent = 'Teks masuk ke: ' + nama;
 }
 function updateNotulenVoiceUI(recording){
   const btn = document.getElementById('nt-mic');
@@ -7015,10 +7191,18 @@ function updateNotulenVoiceUI(recording){
   const st = document.getElementById('nt-rec-status');
   if(st) st.innerHTML = recording
     ? '<span class="rec-dot"></span> Merekam...'
-    : (notulenVoiceUsed ? 'Rekaman selesai' : 'Siap merekam');
+    : (ntPaused ? 'Dijeda' : (notulenVoiceUsed ? 'Rekaman selesai' : 'Siap merekam'));
+  const jeda = document.getElementById('nt-jeda');
+  if(jeda){
+    if(recording){ jeda.style.display = ''; jeda.textContent = '⏸ Jeda'; }
+    else if(ntPaused){ jeda.style.display = ''; jeda.textContent = '▶ Lanjut'; }
+    else { jeda.style.display = 'none'; }
+  }
   if(!recording){
     const t = document.getElementById('nt-rec-timer');
-    if(t) t.textContent = notulenVoiceUsed ? 'Hasil rekaman sudah masuk ke kolom teks.' : 'Tekan mikrofon, lalu bicara seperti biasa.';
+    if(t) t.textContent = ntPaused
+      ? 'Dijeda — tekan ▶ Lanjut atau mikrofon untuk meneruskan.'
+      : (notulenVoiceUsed ? 'Hasil rekaman sudah masuk ke kolom teks.' : 'Tekan mikrofon, lalu bicara seperti biasa.');
   }
 }
 function updateNotulenTimer(){
@@ -7038,7 +7222,20 @@ function refreshNotulenText(){
 }
 function toggleNotulenVoice(){
   if(ntListening){ stopNotulenVoice(); return; }
+  ntPaused = false;
   startNotulenVoice();
+}
+function jedaNotulenVoice(){
+  if(ntListening){
+    ntPaused = true;
+    stopNotulenVoice(true, true);
+    updateNotulenVoiceUI(false);
+    return;
+  }
+  if(ntPaused){
+    ntPaused = false;
+    startNotulenVoice();
+  }
 }
 function startNotulenVoice(){
   if(!notulenSpeechSupported()){
@@ -7047,6 +7244,8 @@ function startNotulenVoice(){
   }
   const el = document.getElementById(ntTargetId);
   if(!el) return;
+  const lanjutDariJeda = ntPaused;
+  ntPaused = false;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   ntBaseText = el.value || '';
   ntFinalAccum = '';
@@ -7066,8 +7265,13 @@ function startNotulenVoice(){
     for(let i=ev.resultIndex; i<ev.results.length; i++){
       const res = ev.results[i];
       const txt = res[0] ? res[0].transcript : '';
-      if(res.isFinal) ntFinalAccum += txt + ' ';
-      else ntInterim += txt;
+      if(res.isFinal){
+        let bersih = gantiPerintahSuara(txt);
+        bersih = koreksiKamus(bersih);
+        ntFinalAccum += bersih + ' ';
+      } else {
+        ntInterim += txt;
+      }
     }
     refreshNotulenText();
   };
@@ -7097,14 +7301,15 @@ function startNotulenVoice(){
   }
   ntListening = true;
   notulenVoiceUsed = true;
-  ntSeconds = 0;
+  if(!lanjutDariJeda) ntSeconds = 0;
   updateNotulenVoiceUI(true);
   updateNotulenTimer();
   clearInterval(ntTimer);
   ntTimer = setInterval(()=>{ ntSeconds++; updateNotulenTimer(); }, 1000);
 }
-function stopNotulenVoice(silent){
+function stopNotulenVoice(silent, dariJeda){
   ntListening = false;
+  if(!dariJeda) ntPaused = false;
   clearInterval(ntTimer);
   ntTimer = null;
   if(ntRecog){
@@ -7122,32 +7327,52 @@ function stopNotulenVoice(silent){
 }
 function rapikanTeksNotulen(){
   let ada = false;
-  ['nt-isi','nt-keputusan'].forEach(id=>{
+  ['nt-isi','nt-keputusan','nt-tindak'].forEach(id=>{
     const el = document.getElementById(id);
     if(!el || !el.value) return;
     ada = true;
-    el.value = el.value
-      .replace(/[ \t]{2,}/g,' ')
-      .replace(/\s+([,.!?])/g,'$1')
-      .replace(/([.!?])\s+([a-z])/g, (m,p1,p2)=> p1+' '+p2.toUpperCase())
-      .replace(/^\s*([a-z])/, m=> m.toUpperCase())
-      .trim();
+    el.value = bersihkanTeksNotulenLanjut(gantiPerintahSuara(el.value));
   });
-  toast(ada ? 'Teks dirapikan' : 'Belum ada teks untuk dirapikan');
+  toast(ada
+    ? 'Teks dirapikan — kata pengisi dibuang, nama & istilah dibetulkan lewat kamus'
+    : 'Belum ada teks untuk dirapikan');
+}
+/* Susun otomatis: memilah kalimat hasil rekaman/ketikan menjadi Pembahasan,
+   Keputusan, dan Tindak lanjut (pola "meeting notes" ala OpenWhispr). */
+function susunNotulenOtomatis(){
+  const elIsi = document.getElementById('nt-isi');
+  const elKep = document.getElementById('nt-keputusan');
+  const elTindak = document.getElementById('nt-tindak');
+  if(!elIsi) return;
+  let bahan = [elIsi.value, elKep ? elKep.value : '', elTindak ? elTindak.value : ''].filter(Boolean).join('. ');
+  if(!bahan.trim()){ toast('Belum ada teks — ketik atau rekam dulu, lalu tekan Susun otomatis'); return; }
+  const teks = bersihkanTeksNotulenLanjut(gantiPerintahSuara(bahan));
+  const kalimat = (teks.match(/[^.!?\n]+[.!?]*/g) || []).map(s=>s.trim()).filter(Boolean);
+  const pembahasan = [], keputusan = [], tindak = [];
+  kalimat.forEach(k=>{
+    if(CUE_KEPUTUSAN.test(k)) keputusan.push(k);
+    else if(CUE_TINDAK.test(k)) tindak.push(k);
+    else pembahasan.push(k);
+  });
+  elIsi.value = pembahasan.join('\n');
+  if(elKep) elKep.value = keputusan.join('\n');
+  if(elTindak) elTindak.value = tindak.join('\n');
+  toast('Notulen disusun: ' + pembahasan.length + ' pembahasan, ' + keputusan.length + ' keputusan, ' + tindak.length + ' tindak lanjut');
 }
 function bersihkanTeksNotulen(){
   if(!confirm('Kosongkan semua teks notulen yang sedang diisi?')) return;
-  ['nt-isi','nt-keputusan'].forEach(id=>{
+  ['nt-isi','nt-keputusan','nt-tindak'].forEach(id=>{
     const el = document.getElementById(id);
     if(el) el.value = '';
   });
   notulenVoiceUsed = false;
+  ntPaused = false;
   updateNotulenVoiceUI(false);
   toast('Teks dikosongkan');
 }
 
 /* Kolom teks yang terakhir diketuk = tujuan hasil rekaman suara. */
-['nt-isi','nt-keputusan'].forEach(id=>{
+['nt-isi','nt-keputusan','nt-tindak'].forEach(id=>{
   const el = document.getElementById(id);
   if(el) el.addEventListener('focus', ()=>{ ntTargetId = id; updateNotulenTargetLabel(); });
 });
