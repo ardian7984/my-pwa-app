@@ -6878,13 +6878,18 @@ function koreksiKamus(teks){
 // Perintah suara sederhana saat mendikte (seperti fitur dikte OpenWhispr):
 // "koma", "titik", "titik dua", "tanda tanya", "tanda seru", "baris baru".
 function gantiPerintahSuara(teks){
-  return String(teks||'')
+  let s = String(teks||'')
     .replace(/\btitik\s+dua\b/gi, ':')
     .replace(/\btanda\s+tanya\b/gi, '?')
     .replace(/\btanda\s+seru\b/gi, '!')
     .replace(/\b(?:baris\s+baru|ganti\s+baris)\b/gi, '\n')
     .replace(/\bkoma\b/gi, ',')
     .replace(/\btitik\b/gi, '.');
+  return s
+    .replace(/[ \t]+([,.:;!?])/g, '$1')
+    .replace(/([,.:;!?])(?=[A-Za-z0-9])/g, '$1 ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
 }
 // Pembersihan teks hasil rekaman: buang kata pengisi, rapikan spasi/tanda baca,
 // betulkan nama lewat kamus, kapitalisasi awal kalimat.
