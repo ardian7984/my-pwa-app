@@ -59,7 +59,11 @@ bulan ini, tombol aksi cepat, dan daftar warga yang perlu ditagih.
 penanda KK Tempel, tabungan bank sampah per KK, dan pencarian golongan darah.
 
 **Iuran** — tandai lunas/nunggak per bulan, catatan kurang/lebih bayar,
-reminder WhatsApp (satu-satu atau pilih beberapa warga).
+reminder WhatsApp (satu-satu atau pilih beberapa warga). Begitu iuran ditandai
+lunas, aplikasi menawarkan **kuitansi pembayaran**: nomor otomatis (urut per
+tahun), kop RT, nama & No KK warga, bulan iuran, jumlah dibayar, keterangan
+kurang/lebih bayar, serta tanda tangan bendahara dan ketua — bisa dicetak/PDF,
+diunduh Word, atau dikirim ke WhatsApp.
 
 **Sampah (bank sampah → Kas RT)** — tiga jenis pencatatan:
 1. **Setoran** — hasil sampah masuk tabungan bank sampah warga.

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji kuitansi iuran</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #scratch{position:absolute;left:-9999px;top:0;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="scratch">
+  <div id="sheet-kuitansi"></div>
+  <div id="kuitansi-content"></div>
+  <input id="kuitansi-bendahara">
+</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+
+(async function(){
+  let code = '', html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Markup & pemasangan', 'hdr');
+  check('sheet kuitansi ada di halaman', html.indexOf('id="sheet-kuitansi"') >= 0 && html.indexOf('id="kuitansi-content"') >= 0);
+  check('input nama bendahara ada', html.indexOf('id="kuitansi-bendahara"') >= 0 && html.indexOf('perbaruiBendaharaKuitansi(this.value)') >= 0);
+  check('tombol Cetak / Word / WA terpasang', html.indexOf('onclick="printKuitansi()"') >= 0 && html.indexOf('onclick="downloadKuitansiDOCX()"') >= 0 && html.indexOf('onclick="kirimKuitansiWA()"') >= 0);
+  check('PDF kenal jenis kuitansi', code.indexOf("kind === 'kuitansi'") >= 0 && code.indexOf("cetakPDF('kuitansi')") >= 0);
+
+  const tL = code.slice(code.indexOf('function toggleLunas(id){'), code.indexOf('function renderIuranList(){'));
+  check('tawaran kuitansi muncul saat ditandai lunas (toggle)', tL.indexOf('tawarkanKuitansi(id)') >= 0);
+  const eM = code.slice(code.indexOf('function editIuranManual(id){'), code.indexOf('function hapusIuran(id){'));
+  check('tawaran kuitansi muncul saat bayar manual (dari belum lunas)', eM.indexOf('tawarkanKuitansi(id)') >= 0 && eM.indexOf('sudahLunasSebelum') >= 0);
+  const pS = code.slice(code.indexOf('function pindahSampahKeKasRT(tujuan){'), code.indexOf('/* ============ IURAN ============ */'));
+  check('tawaran kuitansi muncul saat iuran dilunasi dari bank sampah', pS.indexOf("tujuan==='iuran'") >= 0 && pS.indexOf('tawarkanKuitansi(') >= 0);
+
+  const a = code.indexOf('/* ============ KUITANSI IURAN');
+  const b = code.indexOf('function isMobileDevice(){', a);
+  if(a < 0 || b < 0){ log('Bagian kuitansi tidak ditemukan (a=' + a + ', b=' + b + ')', 'bad'); return; }
+  const blok = code.slice(a, b);
+  log('Bagian kuitansi: ' + blok.length + ' karakter', 'hdr');
+
+  localStorage.removeItem('rt-app-kuitansi-nomor');
+  try{ localStorage.removeItem('rt-app-kuitansi-nomor'); }catch(e){}
+
+  let CURRENT_ROLE = 'admin';
+  const STATE = {
+    warga: [
+      { id:'w1', kepala:'Budi Santoso', noKK:'3403012345', alamat:'RT 01 RW 10', iuran:50000 },
+      { id:'w2', kepala:'Sari', noKK:'3403019999', blok:'Blok A', iuran:50000 },
+      { id:'w3', kepala:'Manto', noKK:'3403011111', iuran:50000 }
+    ],
+    profil: { namaSingkat:'RT 01', kelurahan:'Kepek', ketua:'Sutarmo', bendahara:'', iuranDefault:50000 },
+    iuran: {}
+  };
+  let currentBulan = '2026-05';
+  function monthLabel(key){
+    const [y,m] = key.split('-');
+    const names=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    return names[parseInt(m)-1]+' '+y;
+  }
+  function romanMonth(m){ return ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][m]; }
+  function rupiah(n){ return 'Rp'+Number(n||0).toLocaleString('id-ID'); }
+  function escapeHTML(s){
+    s = (s===null || s===undefined) ? '' : String(s);
+    return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function getIuranInfo(wargaId, bulan){
+    bulan = bulan||currentBulan;
+    const raw = STATE.iuran[bulan] && STATE.iuran[bulan][wargaId];
+    if(!raw) return { lunas:false, selisih:0 };
+    if(typeof raw === 'object') return { lunas: !!raw.lunas, dibayar: raw.dibayar, tagihan: raw.tagihan, selisih: raw.selisih||0 };
+    return { lunas:true, selisih:0 };
+  }
+  function buildKopSuratOfficial(){ return '<div class="letter-kop">KOP RT 01 KEPEK</div>'; }
+  function docFileName(prefix, ext){ return prefix + '_RT01_2026-05-01.' + ext; }
+  let toastTerakhir = ''; function toast(m){ toastTerakhir = m; }
+  let simpanCount = 0; function saveState(){ simpanCount++; }
+  let sheetTerbuka = ''; function openSheet(id){ sheetTerbuka = id; }
+  let jawabConfirm = true, confirmTerakhir = '';
+  function confirm(m){ confirmTerakhir = m; return jawabConfirm; }
+  let pdfDiminta = ''; function cetakPDF(k){ pdfDiminta = k; }
+  let waDibuka = ''; function openWA(u){ waDibuka = u; }
+  let docxNama = '', docxIsi = ''; function downloadDocxFromHTML(n, h){ docxNama = n; docxIsi = h; }
+
+  try{
+    eval(blok);
+    check('eval bagian kuitansi OK', true);
+  }catch(e){
+    check('eval bagian kuitansi OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Nomor kuitansi otomatis', 'hdr');
+  const tahunIni = new Date().getFullYear();
+  const bulanRomawi = romanMonth(new Date().getMonth());
+  const n1 = nomorKuitansiOtomatis();
+  check('nomor pertama urut 001 dengan format benar (' + n1 + ')', n1 === '001/KW-RT01/' + bulanRomawi + '/' + tahunIni);
+  const n2 = nomorKuitansiOtomatis();
+  check('nomor berikutnya naik jadi 002 (' + n2 + ')', n2 === '002/KW-RT01/' + bulanRomawi + '/' + tahunIni);
+  localStorage.setItem('rt-app-kuitansi-nomor', JSON.stringify({ tahun: tahunIni - 1, urut: 57 }));
+  const n3 = nomorKuitansiOtomatis();
+  check('urutan mulai lagi dari 001 saat ganti tahun (' + n3 + ')', n3 === '001/KW-RT01/' + bulanRomawi + '/' + tahunIni);
+
+  log('', null);
+  log('== Data kuitansi (lunas / kurang / lebih)', 'hdr');
+  STATE.iuran['2026-05'] = {
+    w1: { lunas:true, dibayar:50000, tagihan:50000, selisih:0 },
+    w2: { lunas:true, dibayar:30000, tagihan:50000, selisih:-20000 },
+    w3: { lunas:true, dibayar:60000, tagihan:50000, selisih:10000 }
+  };
+  const k1 = dataKuitansi('w1', '2026-05');
+  check('iuran pas → keterangan Lunas', k1 && k1.keterangan === 'Lunas' && k1.dibayar === 50000 && k1.tagihan === 50000);
+  const k2 = dataKuitansi('w2', '2026-05');
+  check('bayar kurang → keterangan kurang bayar', k2.keterangan === 'Kurang bayar ' + rupiah(20000) + ' (tagihan ' + rupiah(50000) + ')');
+  const k3 = dataKuitansi('w3', '2026-05');
+  check('bayar lebih → keterangan lebih bayar', k3.keterangan === 'Lebih bayar ' + rupiah(10000) + ' (tagihan ' + rupiah(50000) + ')');
+  STATE.iuran['2026-05'].w4 = true;
+  STATE.warga.push({ id:'w4', kepala:'Tono', noKK:'3403022222', iuran:50000 });
+  const k4 = dataKuitansi('w4', '2026-05');
+  check('lunas manual tanpa rincian → dianggap bayar penuh (tagihan)', k4.dibayar === 50000 && k4.keterangan === 'Lunas');
+
+  log('', null);
+  log('== Surat kuitansi (PDF / Word)', 'hdr');
+  const h1 = buildKuitansiHTML(Object.assign({}, k1, { nomor: n1, dibuat: Date.now() }));
+  check('memuat kop RT', h1.indexOf('KOP RT 01 KEPEK') >= 0);
+  check('memuat judul KUITANSI PEMBAYARAN IURAN', h1.indexOf('KUITANSI PEMBAYARAN IURAN') >= 0);
+  check('memuat nomor kuitansi', h1.indexOf('Nomor: ' + n1) >= 0);
+  check('memuat nama warga & No KK', h1.indexOf('Budi Santoso') >= 0 && h1.indexOf('3403012345') >= 0);
+  check('memuat bulan iuran', h1.indexOf('Mei 2026') >= 0);
+  check('memuat jumlah dibayar & tagihan', h1.indexOf(rupiah(50000)) >= 0 && h1.indexOf('Jumlah dibayar') >= 0 && h1.indexOf('Tagihan bulan ini') >= 0);
+  check('memuat keterangan', h1.indexOf('Keterangan') >= 0 && h1.indexOf('Lunas') >= 0);
+  check('memuat tanda tangan bendahara & ketua', h1.indexOf('Bendahara RT 01') >= 0 && h1.indexOf('Ketua RT 01') >= 0 && h1.indexOf('Sutarmo') >= 0);
+  const h2 = buildKuitansiHTML(Object.assign({}, k2, { nomor: n2, dibuat: Date.now() }));
+  check('kuitansi kurang bayar memuat catatannya', h2.indexOf('Kurang bayar') >= 0 && h2.indexOf(rupiah(30000)) >= 0);
+
+  log('', null);
+  log('== Tawaran & aksi tombol', 'hdr');
+  CURRENT_ROLE = 'admin';
+  jawabConfirm = false; sheetTerbuka = ''; confirmTerakhir = '';
+  tawarkanKuitansi('w1', '2026-05');
+  check('pengurus ditanya dulu sebelum dibuat', confirmTerakhir.indexOf('Mei 2026') >= 0 && confirmTerakhir.indexOf('Budi Santoso') >= 0 && sheetTerbuka === '');
+  jawabConfirm = true;
+  tawarkanKuitansi('w1', '2026-05');
+  check('setuju → kuitansi dibuka & terisi', sheetTerbuka === 'sheet-kuitansi' && document.getElementById('kuitansi-content').innerHTML.indexOf('KUITANSI PEMBAYARAN IURAN') >= 0);
+  check('nomor urut terpakai di kuitansi aktif', /Nomor: \d{3}\/KW-RT01\//.test(document.getElementById('kuitansi-content').innerHTML));
+  CURRENT_ROLE = 'warga';
+  sheetTerbuka = ''; confirmTerakhir = '';
+  tawarkanKuitansi('w1', '2026-05');
+  check('warga biasa tidak ditawari kuitansi', sheetTerbuka === '' && confirmTerakhir === '');
+  CURRENT_ROLE = 'admin';
+
+  perbaruiBendaharaKuitansi('Bagas Wiranata');
+  check('nama bendahara tersimpan di profil', STATE.profil.bendahara === 'Bagas Wiranata' && simpanCount >= 1);
+  check('kuitansi memakai nama bendahara baru', document.getElementById('kuitansi-content').innerHTML.indexOf('Bagas Wiranata') >= 0);
+
+  pdfDiminta = ''; printKuitansi();
+  check('tombol Cetak / PDF memanggil PDF kuitansi', pdfDiminta === 'kuitansi');
+
+  docxNama = ''; docxIsi = '';
+  downloadKuitansiDOCX();
+  check('tombol Word mengunduh .docx kuitansi', /^Kuitansi_Iuran_.*\.docx$/.test(docxNama) && docxIsi.indexOf('KUITANSI PEMBAYARAN IURAN') >= 0);
+
+  const nomorAktif = (document.getElementById('kuitansi-content').innerHTML.match(/Nomor: ([^<]+)/) || [])[1] || '';
+  const wa = buildKuitansiWA();
+  check('teks WA memuat nomor, warga, bulan, jumlah, keterangan', nomorAktif.length > 0 && wa.indexOf(nomorAktif) >= 0 && wa.indexOf('Budi Santoso') >= 0 && wa.indexOf('Mei 2026') >= 0 && wa.indexOf(rupiah(50000)) >= 0 && wa.indexOf('Keterangan: Lunas') >= 0);
+  check('teks WA memuat bendahara & ketua', wa.indexOf('Bendahara: Bagas Wiranata') >= 0 && wa.indexOf('Ketua: Sutarmo') >= 0);
+  waDibuka = ''; kirimKuitansiWA();
+  check('tombol WA membuka wa.me dengan teks kuitansi', waDibuka.indexOf('https://wa.me/?text=') === 0 && decodeURIComponent(waDibuka.split('text=')[1]).indexOf('KUITANSI IURAN') >= 0);
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>
