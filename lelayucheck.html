@@ -132,7 +132,8 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   let docxNama = '', docxIsi = '';
   function downloadDocxFromHTML(n, h){ docxNama = n; docxIsi = h; }
   function fileToDataUrl(file){ return Promise.resolve(''); }
-  function muatGambarKK(url){ return Promise.resolve({ width: 40, height: 40 }); }
+  const localStorage = {getItem(){ return null; }};
+  async function muatGambarKK(url){ const img=new Image(); img.src=url; await img.decode(); return img; }
   function buildKopSuratOfficial(){ return '<div class="letter-kop">KOP RT 01 KEPEK</div>'; }
   let unduhAndroid = true; function unduhLewatAndroid(){ return unduhAndroid; }
 
@@ -242,6 +243,16 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
 
   log('', null);
   log('== Lampiran 1: poster berita lelayu', 'hdr');
+  const contoh = document.createElement('canvas');
+  contoh.width=926; contoh.height=1241;
+  const contohCtx=contoh.getContext('2d');
+  contohCtx.fillStyle='#205930'; contohCtx.fillRect(0,0,926,1241);
+  const ornamen=potongTemplateLelayu(contoh);
+  const alpha=(x,y)=>ornamen.getContext('2d').getImageData(x*1194/926,y*1600/1241,1,1).data[3];
+  check('kaligrafi, mawar dan daun tetap tampil',alpha(450,190) && alpha(463,754) && alpha(25,1120));
+  check('foto, nama dan keluarga contoh terbuang',!alpha(463,490) && !alpha(330,860) && !alpha(740,1140));
+  const baru=await gambarPosterTemplateLelayu(tersimpan,ornamen);
+  check('poster template sesuai ukuran asli',baru.width===1194 && baru.height===1600);
   const kanvas = await gambarPosterLelayu(tersimpan);
   check('poster berukuran 1080x1440', kanvas.width === 1080 && kanvas.height === 1440);
   const px = (x, y) => kanvas.getContext('2d').getImageData(x, y, 1, 1).data;

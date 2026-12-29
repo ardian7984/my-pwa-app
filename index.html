@@ -1543,6 +1543,10 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div class="sheet-handle"></div>
     <div class="sheet-header"><div class="sheet-title" id="lelayu-form-title">Berita lelayu</div><button class="icon-btn" onclick="closeSheet('sheet-lelayu')">✕</button></div>
     <div class="mini-note" style="margin:0 0 12px;">Satu data ini dibuat menjadi 2 lampiran: poster berita lelayu (lampiran 1) dan surat resmi Pawartos Lelayu ke kelurahan (lampiran 2). Semua data ditulis manual.</div>
+    <label for="ll-contoh">Template poster bunga mawar</label>
+    <div class="mini-note">Pilih poster contoh utuh satu kali di perangkat ini. Kaligrafi, bunga dan bingkai dipotong otomatis. Foto almarhum dipilih terpisah.</div>
+    <input type="file" accept="image/*" id="ll-contoh" onchange="pilihTemplateLelayu(this)">
+    <div id="ll-ornamen" hidden><img alt="Pratinjau ornamen" style="width:110px;vertical-align:middle"><button type="button" class="btn btn-outline" onclick="hapusTemplateLelayu()">Kembali ke desain bawaan</button></div>
     <label>Nama almarhum / almarhumah *</label>
     <input id="ll-nama" placeholder="cth. Bilal Hermanto">
     <label>Jenis kelamin</label>
@@ -7798,7 +7802,104 @@ function llGambarDaftarPoster(ctx, hasil, x, yAwal, warnaJudul, warnaItem){
     ctx.fillText(o.teks, x, yAwal + o.y);
   });
 }
+const LL_TEMPLATE_KEY = 'rt-lelayu-ornamen-v1';
+function tampilTemplateLelayu(){
+  const panel = document.getElementById('ll-ornamen');
+  if(!panel) return;
+  const src = localStorage.getItem(LL_TEMPLATE_KEY);
+  panel.hidden = !src;
+  if(src) panel.querySelector('img').src = src;
+  else panel.querySelector('img').removeAttribute('src');
+}
+function hapusTemplateLelayu(){
+  localStorage.removeItem(LL_TEMPLATE_KEY);
+  tampilTemplateLelayu();
+}
+function potongTemplateLelayu(img){
+  if(Math.abs(img.width / img.height - 926/1241) > .003) throw Error('Gunakan poster utuh 1194 × 1600 tanpa potongan');
+  const c = document.createElement('canvas');
+  c.width = 1194; c.height = 1600;
+  const g = c.getContext('2d');
+  g.scale(c.width/926, c.height/1241);
+  // Koordinat contoh 926 × 1241. Sisakan ruang transparan untuk foto dan teks baru.
+  const mask = new Path2D('M0 0H926V350H0Z M0 350H224V827H0Z M702 350H926V827H702Z M0 1030H90V1204H926V1241H0Z M836 910H926V1132H864V1033H836Z');
+  mask.addPath(new Path2D('M231 590L250 590L268 634L268 661L296 693Q310 677 328 673L342 671Q360 672 363 691L374 703L390 699L412 709L429 721Q464 681 501 719L525 708L542 699L554 704L564 692Q573 656 617 683L631 695L658 657L658 631L676 590H697V820H231Z'));
+  mask.addPath(new Path2D('M258 594H329V671H258Z M597 594H668V671H597Z M330 652H394V701H330Z M532 652H596V701H532Z'));
+  g.clip(mask);
+  g.drawImage(img,0,0,926,1241);
+  // Di atas bahu hanya ambil warna hijau daun, bukan jas atau latar foto.
+  g.resetTransform();
+  const band = g.getImageData(320,755,554,164);
+  const p = band.data;
+  for(let i=0;i<p.length;i+=4){
+    const x = (320+i/4%554)*926/1194, y = (755+Math.floor(i/4/554))*1241/1600;
+    const d = Math.abs(x-463);
+    if(d<69 || d>216 || (d<166 && y>671 && p[i]>p[i+1]+6) || (y>700 && d<134)) continue;
+    p[i+3] = 255*Math.min(1,Math.max(0,(p[i+1]-Math.max(p[i],p[i+2])-1)/8));
+  }
+  g.putImageData(band,320,755);
+  return c;
+}
+async function pilihTemplateLelayu(input){
+  const file = input.files[0]; input.value = '';
+  if(!file) return;
+  try{
+    const img = await muatGambarKK(await fileToDataUrl(file));
+    const hasil = potongTemplateLelayu(img);
+    localStorage.setItem(LL_TEMPLATE_KEY,hasil.toDataURL('image/png'));
+    tampilTemplateLelayu();
+    toast('Ornamen poster tersimpan di perangkat ini');
+  }catch(e){ toast(e.name === 'QuotaExceededError' ? 'Penyimpanan perangkat penuh' : e.message); }
+}
+async function gambarPosterTemplateLelayu(rec, ornamen){
+  const canvas = document.createElement('canvas');
+  canvas.width = 1194; canvas.height = 1600;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(canvas.width/926,canvas.height/1241);
+  const bg = ctx.createLinearGradient(0,290,926,1241);
+  bg.addColorStop(0,'#fff'); bg.addColorStop(1,'#eef4f2');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,926,1241);
+  if(rec.foto) llGambarFotoPoster(ctx,await muatGambarKK(rec.foto),463,561,204);
+  else llGambarSiluetPoster(ctx,463,561,204);
+  const fade = ctx.createLinearGradient(0,604,0,725);
+  fade.addColorStop(0,'rgba(248,250,249,0)'); fade.addColorStop(1,'#f8faf9');
+  ctx.fillStyle=fade; ctx.fillRect(255,604,416,167);
+  ctx.drawImage(ornamen,0,0,926,1241);
+  const green='#003e2a';
+  function line(text,y,size,bold=false,color='#080808',width=820){
+    ctx.textAlign='center'; ctx.fillStyle=color;
+    ctx.font=(bold?'800 ':'400 ')+size+'px Inter,Arial,sans-serif';
+    ctx.fillText(text,463,y,width);
+  }
+  line(String(rec.nama||'-').toUpperCase(),880,68,true,green);
+  const tanggal = t => t ? fmtTanggalIndo(tanggalLelayuLokal(t)) : '';
+  const waktu = (t,j) => [tanggal(t),j?'Pukul : '+jamTitikLelayu(j)+' WIB':''].filter(Boolean).join(' · ');
+  line(['Meninggal dunia',waktu(rec.tanggalMeninggal,rec.jamMeninggal),rec.tempatMeninggal,rec.umur?rec.umur+' tahun':''].filter(Boolean).join(' · '),908,21,true,green,790);
+  line('Semoga '+sebutanAlmarhum(rec)+' husnul khotimah, diterima amal ibadahnya,',936,24);
+  line('dan mendapatkan tempat terbaik di sisi-Nya. Aamiin.',963,24);
+  line('Dimakamkan di '+(rec.tempatPemakaman||'-'),996,28,true,green,740);
+  line(waktu(rec.tanggalPemakaman,rec.jamPemakaman),1028,26,true,'#080808',740);
+  const pasangan = pecahBarisTeks(rec.pasangan), anak = pecahBarisTeks(rec.anakMenantu), cucu = pecahBarisTeks(rec.cucu);
+  if(pasangan.length || anak.length || cucu.length) line('TURUT BERDUKACITA',1072,23,true,'#080808',275);
+  function daftar(judul,items,x,y,w,h){
+    if(!items.length) return;
+    ctx.textAlign='left'; ctx.fillStyle='#080808';
+    const size=Math.min(18,h/(items.length+1)/1.15);
+    ctx.font='700 '+size+'px Inter,Arial,sans-serif';
+    ctx.fillText(judul+' :',x,y+size,w);
+    ctx.font='400 '+size+'px Inter,Arial,sans-serif';
+    items.forEach((v,i)=>ctx.fillText('- '+v,x,y+size*(1+1.15*(i+1)),w));
+  }
+  daftar(rec.jenisKelamin==='P'?'Suami':'Istri',pasangan,93,1036,225,49);
+  daftar('Anak & Menantu',anak,93,1090,cucu.length?373:745,108);
+  const split=cucu.length>4?Math.ceil(cucu.length/2):cucu.length;
+  daftar('Cucu-Cucu',cucu.slice(0,split),480,1090,cucu.length>4?205:365,108);
+  daftar('Cucu-Cucu',cucu.slice(split),694,1090,154,108);
+  return canvas;
+}
 async function gambarPosterLelayu(rec){
+  const srcTemplate = localStorage.getItem(LL_TEMPLATE_KEY);
+  if(srcTemplate) return gambarPosterTemplateLelayu(rec,await muatGambarKK(srcTemplate));
   const W = 1080, H = 1440;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -8054,6 +8155,7 @@ function bukaLelayuForm(id){
   set('ll-cucu', rec ? rec.cucu : '');
   set('ll-berduka', rec ? rec.berduka : '');
   document.getElementById('ll-jk').value = (rec && rec.jenisKelamin === 'P') ? 'P' : 'L';
+  tampilTemplateLelayu();
   lelayuFotoForm = (rec && rec.foto) ? rec.foto : null;
   tampilkanFotoFormLelayu();
   openSheet('sheet-lelayu');
