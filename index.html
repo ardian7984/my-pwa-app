@@ -7830,11 +7830,14 @@ function potongTemplateLelayu(img){
   tambah('M0 1204H926V1241H0Z');
   tambah('M0 1010L45 960L110 1035L95 1090L90 1204H0Z');
   tambah('M926 895L855 960L825 1040L860 1120L900 1135L926 1090Z');
-  // Karangan bunga di depan foto. Lubang oval di tengah membuang wajah & bahu.
+  // Karangan bunga di depan foto.
   tambah('M240 600H686L700 650L705 720L690 780L650 808L580 818L463 822L346 818L276 808L236 780L221 720L226 650Z');
-  mask.ellipse(463, 535, 185, 165, 0, 0, Math.PI * 2, true);
   g.clip(mask);
   g.drawImage(img,0,0,926,1241);
+  // Lubang oval di tengah membuang wajah & bahu dari karangan bunga.
+  g.globalCompositeOperation = 'destination-out';
+  g.beginPath(); g.ellipse(463, 535, 185, 165, 0, 0, Math.PI * 2); g.fill();
+  g.globalCompositeOperation = 'source-over';
   // Bersihkan sisa jas biru gelap yang terlihat di sela-sela bunga.
   g.resetTransform();
   const area = g.getImageData(Math.round(220*1194/926), Math.round(590*1600/1241), Math.round(490*1194/926), Math.round(240*1600/1241));
