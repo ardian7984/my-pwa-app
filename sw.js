@@ -3,14 +3,15 @@
    perubahan kode ke GitHub. Ini yang memicu HP pengguna membuang cache
    lama dan mengambil file baru.
    ===================================================================== */
-const CACHE_NAME = 'aplikasi-rt-cache-v58';
+const CACHE_NAME = 'aplikasi-rt-cache-v59';
 
 const APP_SHELL = [
   './index.html',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
-  './undangan-template.jpg'
+  './undangan-template.jpg',
+  './lelayu-template.jpg'
 ];
 
 self.addEventListener('install', (event) => {

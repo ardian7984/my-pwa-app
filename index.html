@@ -1544,7 +1544,7 @@ Ani Santoso, 3371011234560002, Istri, A"></textarea>
     <div class="sheet-header"><div class="sheet-title" id="lelayu-form-title">Berita lelayu</div><button class="icon-btn" onclick="closeSheet('sheet-lelayu')">✕</button></div>
     <div class="mini-note" style="margin:0 0 12px;">Satu data ini dibuat menjadi 2 lampiran: poster berita lelayu (lampiran 1) dan surat resmi Pawartos Lelayu ke kelurahan (lampiran 2). Semua data ditulis manual.</div>
     <label for="ll-contoh">Template poster bunga mawar</label>
-    <div class="mini-note">Pilih poster contoh utuh satu kali di perangkat ini. Kaligrafi, bunga dan bingkai dipotong otomatis. Foto almarhum dipilih terpisah.</div>
+    <div class="mini-note">Desain mawar sudah tersedia. Pilih berkas hanya untuk mengganti template di perangkat ini. Foto almarhum dipilih terpisah.</div>
     <input type="file" accept="image/*" id="ll-contoh" onchange="pilihTemplateLelayu(this)">
     <div id="ll-ornamen" hidden><img alt="Pratinjau ornamen" style="width:110px;vertical-align:middle"><button type="button" class="btn btn-outline" onclick="hapusTemplateLelayu()">Kembali ke desain bawaan</button></div>
     <label>Nama almarhum / almarhumah *</label>
@@ -7825,11 +7825,11 @@ function potongTemplateLelayu(img){
   const mask = new Path2D();
   const tambah = d => mask.addPath(new Path2D(d));
   tambah('M0 0H926V350H0Z');
-  tambah('M0 350H205V940H0Z');
-  tambah('M742 350H926V940H742Z');
+  tambah('M0 350H205V823H0Z');
+  tambah('M721 350H926V823H721Z');
   tambah('M0 1204H926V1241H0Z');
-  tambah('M0 1010L45 960L110 1035L95 1090L90 1204H0Z');
-  tambah('M926 895L855 960L825 1040L860 1120L900 1135L926 1090Z');
+  tambah('M0 1030H89V1205H0Z');
+  tambah('M840 918H926V1132H862V1034H840Z');
   // Karangan bunga di depan foto.
   tambah('M240 600H686L700 650L705 720L690 780L650 808L580 818L463 822L346 818L276 808L236 780L221 720L226 650Z');
   g.clip(mask);
@@ -7872,7 +7872,17 @@ async function gambarPosterTemplateLelayu(rec, ornamen){
   const fade = ctx.createLinearGradient(0,604,0,725);
   fade.addColorStop(0,'rgba(248,250,249,0)'); fade.addColorStop(1,'#f8faf9');
   ctx.fillStyle=fade; ctx.fillRect(255,604,416,167);
+  // Template lama masih membawa huruf di tepi nama, doa dan daftar keluarga.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0,0,926,823);
+  ctx.rect(0,1030,89,174);
+  ctx.rect(840,918,86,116);
+  ctx.rect(862,1034,64,98);
+  ctx.rect(0,1204,926,37);
+  ctx.clip();
   ctx.drawImage(ornamen,0,0,926,1241);
+  ctx.restore();
   const green='#003e2a';
   function line(text,y,size,bold=false,color='#080808',width=820){
     ctx.textAlign='center'; ctx.fillStyle=color;
@@ -7908,6 +7918,8 @@ async function gambarPosterTemplateLelayu(rec, ornamen){
 async function gambarPosterLelayu(rec){
   const srcTemplate = localStorage.getItem(LL_TEMPLATE_KEY);
   if(srcTemplate) return gambarPosterTemplateLelayu(rec,await muatGambarKK(srcTemplate));
+  const bawaan = await muatGambarKK('lelayu-template.jpg').catch(()=>null);
+  if(bawaan) return gambarPosterTemplateLelayu(rec,potongTemplateLelayu(bawaan));
   const W = 1080, H = 1440;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -8273,7 +8285,7 @@ function viewLelayu(id){
   gambarPosterLelayu(rec).then(canvas=>{
     if(lelayuTerakhirId !== id) return;
     const src = canvas.toDataURL('image/jpeg', 0.92);
-    lelayuPosterAktif = { id, src };
+    lelayuPosterAktif = { id, src, w:canvas.width, h:canvas.height };
     if(img){ img.src = src; img.style.display = 'block'; }
     if(note) note.style.display = 'none';
   }).catch(e=>{
@@ -8327,7 +8339,8 @@ function asetPosterLelayu(src){
   const bin = atob(src.slice(src.indexOf(',') + 1));
   const bytes = new Uint8Array(bin.length);
   for(let i=0; i<bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return { bytes, w:1080, h:1440, aspect:1080/1440, slot:'poster' };
+  const {w,h} = lelayuPosterAktif;
+  return { bytes, w, h, aspect:w/h, slot:'poster' };
 }
 async function siapkanAsetLelayu(){
   await docSiapkanAset();
@@ -8374,7 +8387,7 @@ async function downloadLelayuDOCX(){
   if(!lelayuPosterAktif || !lelayuPosterAktif.src){ toast('Poster belum siap — tunggu sebentar lalu coba lagi'); return; }
   try{
     await siapkanAsetLelayu();
-    const html = `<img src="${lelayuPosterAktif.src}" style="width:510px;height:680px;">`
+    const html = `<img src="${lelayuPosterAktif.src}" style="width:510px;height:${Math.round(510*lelayuPosterAktif.h/lelayuPosterAktif.w)}px;">`
       + '<div style="page-break-before:always"></div>'
       + buildPawartosHTML(rec);
     downloadDocxFromHTML(docFileName('Berita_Lelayu','docx'), html);

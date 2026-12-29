@@ -9,6 +9,7 @@ on:
       - 'sw.js'
       - 'icon-*.png'
       - 'undangan-template.jpg'
+      - 'lelayu-template.jpg'
       - 'android/**'
       - '!android/aplikasi-rt.jks'
       - '.github/workflows/android-apk.yml'
@@ -74,7 +75,7 @@ jobs:
       - name: Salin berkas web ke dalam APK
         run: |
           mkdir -p android/app/src/main/assets/www
-          cp index.html sw.js manifest.json icon-192.png icon-512.png undangan-template.jpg android/app/src/main/assets/www/
+          cp index.html sw.js manifest.json icon-192.png icon-512.png undangan-template.jpg lelayu-template.jpg android/app/src/main/assets/www/
           mkdir -p android/app/src/main/res/mipmap
           cp icon-512.png android/app/src/main/res/mipmap/ic_launcher.png
 
