@@ -7786,7 +7786,7 @@ async function gambarPosterLelayu(rec){
   ctx.font = fontArab(pxArab);
   while(ctx.measureText(ARAB).width > W - 170 && pxArab > 44){ pxArab -= 4; ctx.font = fontArab(pxArab); }
   ctx.fillStyle = LL_HIJAU_TUA; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(ARAB, W / 2, 126);
+  ctx.fillText(ARAB, W / 2, 112);
   ctx.textBaseline = 'alphabetic';
   const tulisTengah = (teks, y, px, gaya, warna, wrapW) => {
     ctx.font = gaya + ' ' + px + 'px Inter, Arial, sans-serif';
@@ -7794,13 +7794,13 @@ async function gambarPosterLelayu(rec){
     const baris = wrapW ? llWrapText(ctx, teks, wrapW) : [String(teks)];
     const lh = Math.round(px * 1.3);
     baris.forEach((b, i)=> ctx.fillText(b, W / 2, y + i * lh));
-    return y + (baris.length - 1) * lh + Math.round(px * 0.42);
+    return y + (baris.length - 1) * lh + Math.round(px * 1.32);
   };
-  tulisTengah("Inna Lillahi Wa Inna Ilaihi Raji'un", 208, 42, '800', LL_HIJAU_TUA, W - 140);
-  tulisTengah('Turut berduka cita atas wafatnya', 262, 31, '600', LL_TEKS, W - 200);
+  tulisTengah("Inna Lillahi Wa Inna Ilaihi Raji'un", 214, 42, '800', LL_HIJAU_TUA, W - 140);
+  tulisTengah('Turut berduka cita atas wafatnya', 268, 31, '600', LL_TEKS, W - 200);
 
   // ---------- foto (atau gambar bawaan) + hiasan bunga ----------
-  const cx = W / 2, cy = 500, r = 205;
+  const cx = W / 2, cy = 470, r = 185;
   let imgFoto = null;
   if(rec.foto){
     imgFoto = await new Promise(resolve=>{
@@ -7816,29 +7816,29 @@ async function gambarPosterLelayu(rec){
 
   // ---------- nama ----------
   const nama = String(rec.nama || '').trim().toUpperCase() || '-';
-  let pxNama = 76;
+  let pxNama = 72;
   ctx.font = '800 ' + pxNama + 'px Inter, Arial, sans-serif';
-  while(ctx.measureText(nama).width > W - 140 && pxNama > 36){ pxNama -= 4; ctx.font = '800 ' + pxNama + 'px Inter, Arial, sans-serif'; }
+  while(ctx.measureText(nama).width > W - 140 && pxNama > 34){ pxNama -= 4; ctx.font = '800 ' + pxNama + 'px Inter, Arial, sans-serif'; }
   ctx.fillStyle = LL_HIJAU_TUA; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(nama, W / 2, 828);
+  ctx.fillText(nama, W / 2, 798);
 
   // ---------- hari, tanggal meninggal, doa, pemakaman ----------
   const tglM = tanggalLelayuLokal(rec.tanggalMeninggal);
   const tglP = tanggalLelayuLokal(rec.tanggalPemakaman);
   const jamM = jamTitikLelayu(rec.jamMeninggal);
   const jamP = jamTitikLelayu(rec.jamPemakaman);
-  let y = 862;
+  let y = 836;
   const teksMati = tglM
     ? ('Meninggal dunia pada hari ' + fmtTanggalIndo(tglM)
         + (jamM ? ' pukul ' + jamM + ' WIB' : '')
         + (rec.umur ? ', usia ' + rec.umur + ' tahun' : ''))
     : 'Meninggal dunia';
-  y = tulisTengah(teksMati, y, 27, '600', LL_TEKS, W - 130) + 4;
-  if(rec.tempatMeninggal) y = tulisTengah('di ' + rec.tempatMeninggal, y, 25, '500', '#3A4A3F', W - 150) + 4;
-  y = tulisTengah('Semoga ' + sebutanAlmarhum(rec) + ' husnul khotimah, diterima amal ibadahnya, dan mendapatkan tempat terbaik di sisi-Nya. Aamiin.', y + 4, 25, '500', '#3A4A3F', W - 150) + 8;
-  y = tulisTengah('Dimakamkan di ' + (rec.tempatPemakaman || '-'), y, 31, '800', LL_HIJAU_TUA, W - 140) + 2;
-  if(tglP) y = tulisTengah('Hari ' + fmtTanggalIndo(tglP), y, 28, '700', LL_TEKS, W - 160) + 2;
-  y = tulisTengah('Pukul : ' + (jamP || '-') + ' WIB', y, 30, '800', LL_TEKS, W - 200) + 4;
+  y = tulisTengah(teksMati, y, 26, '600', LL_TEKS, W - 130) + 2;
+  if(rec.tempatMeninggal) y = tulisTengah('di ' + rec.tempatMeninggal, y, 24, '500', '#3A4A3F', W - 150) + 2;
+  y = tulisTengah('Semoga ' + sebutanAlmarhum(rec) + ' husnul khotimah, diterima amal ibadahnya, dan mendapatkan tempat terbaik di sisi-Nya. Aamiin.', y + 2, 24, '500', '#3A4A3F', W - 150) + 6;
+  y = tulisTengah('Dimakamkan di ' + (rec.tempatPemakaman || '-'), y, 30, '800', LL_HIJAU_TUA, W - 140);
+  if(tglP) y = tulisTengah('Hari ' + fmtTanggalIndo(tglP), y, 27, '700', LL_TEKS, W - 160);
+  y = tulisTengah('Pukul : ' + (jamP || '-') + ' WIB', y, 29, '800', LL_TEKS, W - 200);
 
   // ---------- daftar keluarga ----------
   const labelPasangan = rec.jenisKelamin === 'P' ? 'Suami' : 'Istri';
@@ -7850,9 +7850,12 @@ async function gambarPosterLelayu(rec){
   if(secAnak.length) kiri.push({ judul: 'Anak & Menantu :', items: secAnak });
   const kanan = secCucu.length ? [{ judul: 'Cucu-Cucu :', items: secCucu }] : [];
   if(kiri.length || kanan.length){
-    const yJudul = Math.min(Math.max(y + 12, 1108), 1160);
+    const yJudul = Math.max(y + 4, 1128);
+    // alas krem transparan supaya daftar keluarga tetap terbaca di atas daun sudut
+    ctx.fillStyle = 'rgba(247,245,239,0.9)';
+    ctx.fillRect(28, yJudul - 40, W - 56, (H - 42) - (yJudul - 40));
     tulisTengah('TURUT BERDUKACITA', yJudul, 26, '800', LL_HIJAU_TUA);
-    const yMulai = yJudul + 20;
+    const yMulai = yJudul + 34;
     const batasBawah = H - 48;
     const duaKolom = kiri.length > 0 && kanan.length > 0;
     ctx.save();
@@ -7867,14 +7870,14 @@ async function gambarPosterLelayu(rec){
         const isi = llSusunDaftar(ctx, kiri.concat(kanan), W - 130, ukuran);
         hasil = { duaKolom: false, isi, tinggi: isi.tinggi, ukuran };
       }
-      if(hasil.tinggi <= batasBawah - yMulai) break;
+      if(hasil.tinggi <= batasBawah - yMulai - 8) break;
       ukuran--;
     }
     if(hasil.duaKolom){
-      llGambarDaftarPoster(ctx, hasil.k, 64, yMulai + hasil.ukuran, LL_HIJAU_TUA, LL_TEKS);
-      llGambarDaftarPoster(ctx, hasil.kn, Math.round(W * 0.60) + 20, yMulai + hasil.ukuran, LL_HIJAU_TUA, LL_TEKS);
+      llGambarDaftarPoster(ctx, hasil.k, 64, yMulai, LL_HIJAU_TUA, LL_TEKS);
+      llGambarDaftarPoster(ctx, hasil.kn, Math.round(W * 0.60) + 20, yMulai, LL_HIJAU_TUA, LL_TEKS);
     } else if(hasil.isi){
-      llGambarDaftarPoster(ctx, hasil.isi, 64, yMulai + hasil.ukuran, LL_HIJAU_TUA, LL_TEKS);
+      llGambarDaftarPoster(ctx, hasil.isi, 64, yMulai, LL_HIJAU_TUA, LL_TEKS);
     }
     ctx.restore();
   }
