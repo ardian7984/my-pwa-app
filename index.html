@@ -7821,23 +7821,28 @@ function potongTemplateLelayu(img){
   c.width = 1194; c.height = 1600;
   const g = c.getContext('2d');
   g.scale(c.width/926, c.height/1241);
-  // Koordinat contoh 926 × 1241. Sisakan ruang transparan untuk foto dan teks baru.
-  const mask = new Path2D('M0 0H926V350H0Z M0 350H224V827H0Z M702 350H926V827H702Z M0 1030H90V1204H926V1241H0Z M836 910H926V1132H864V1033H836Z');
-  mask.addPath(new Path2D('M231 590L250 590L268 634L268 661L296 693Q310 677 328 673L342 671Q360 672 363 691L374 703L390 699L412 709L429 721Q464 681 501 719L525 708L542 699L554 704L564 692Q573 656 617 683L631 695L658 657L658 631L676 590H697V820H231Z'));
-  mask.addPath(new Path2D('M258 594H329V671H258Z M597 594H668V671H597Z M330 652H394V701H330Z M532 652H596V701H532Z'));
+  // Koordinat contoh 926 × 1241. Hanya ambil ornamen; foto dan teks dikosongkan.
+  const mask = new Path2D();
+  const tambah = d => mask.addPath(new Path2D(d));
+  tambah('M0 0H926V350H0Z');
+  tambah('M0 350H205V940H0Z');
+  tambah('M742 350H926V940H742Z');
+  tambah('M0 1204H926V1241H0Z');
+  tambah('M0 1010L45 960L110 1035L95 1090L90 1204H0Z');
+  tambah('M926 895L855 960L825 1040L860 1120L900 1135L926 1090Z');
+  // Karangan bunga di depan foto. Lubang oval di tengah membuang wajah & bahu.
+  tambah('M240 600H686L700 650L705 720L690 780L650 808L580 818L463 822L346 818L276 808L236 780L221 720L226 650Z');
+  mask.ellipse(463, 535, 185, 165, 0, 0, Math.PI * 2, true);
   g.clip(mask);
   g.drawImage(img,0,0,926,1241);
-  // Di atas bahu hanya ambil warna hijau daun, bukan jas atau latar foto.
+  // Bersihkan sisa jas biru gelap yang terlihat di sela-sela bunga.
   g.resetTransform();
-  const band = g.getImageData(320,755,554,164);
-  const p = band.data;
+  const area = g.getImageData(Math.round(220*1194/926), Math.round(590*1600/1241), Math.round(490*1194/926), Math.round(240*1600/1241));
+  const p = area.data;
   for(let i=0;i<p.length;i+=4){
-    const x = (320+i/4%554)*926/1194, y = (755+Math.floor(i/4/554))*1241/1600;
-    const d = Math.abs(x-463);
-    if(d<69 || d>216 || (d<166 && y>671 && p[i]>p[i+1]+6) || (y>700 && d<134)) continue;
-    p[i+3] = 255*Math.min(1,Math.max(0,(p[i+1]-Math.max(p[i],p[i+2])-1)/8));
+    if(p[i+2] > p[i+1] + 5 && p[i+2] > p[i] + 8) p[i+3] = 0;
   }
-  g.putImageData(band,320,755);
+  g.putImageData(area, Math.round(220*1194/926), Math.round(590*1600/1241));
   return c;
 }
 async function pilihTemplateLelayu(input){

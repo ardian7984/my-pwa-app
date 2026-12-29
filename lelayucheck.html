@@ -249,8 +249,8 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   contohCtx.fillStyle='#205930'; contohCtx.fillRect(0,0,926,1241);
   const ornamen=potongTemplateLelayu(contoh);
   const alpha=(x,y)=>ornamen.getContext('2d').getImageData(x*1194/926,y*1600/1241,1,1).data[3];
-  check('kaligrafi, mawar dan daun tetap tampil',alpha(450,190) && alpha(463,754) && alpha(25,1120));
-  check('foto, nama dan keluarga contoh terbuang',!alpha(463,490) && !alpha(330,860) && !alpha(740,1140));
+  check('kaligrafi, mawar dan daun tetap tampil',alpha(450,190) && alpha(463,754) && alpha(25,1120) && alpha(323,704) && alpha(276,630));
+  check('foto, wajah, nama dan keluarga contoh terbuang',!alpha(463,490) && !alpha(463,670) && !alpha(330,860) && !alpha(740,1140));
   const baru=await gambarPosterTemplateLelayu(tersimpan,ornamen);
   check('poster template sesuai ukuran asli',baru.width===1194 && baru.height===1600);
   const kanvas = await gambarPosterLelayu(tersimpan);
