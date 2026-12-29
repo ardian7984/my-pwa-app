@@ -79,6 +79,8 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   check('STATE lelayu & render ikut terpasang', /lelayu:\s*\[\]/.test(code) && code.indexOf('if(!Array.isArray(STATE.lelayu)) STATE.lelayu = []') >= 0 && code.indexOf("if(view==='lelayu') renderLelayuList();") >= 0);
   check('tombol + di layar lelayu', code.indexOf("else if(currentView==='lelayu'){ fn = bukaLelayuForm") >= 0);
   check('mesin Word bisa menaruh gambar lepas & pindah halaman', code.indexOf('Gambar lepas (mis. poster berita lelayu)') >= 0 && code.indexOf('page-break-before') >= 0);
+  check('poster memakai kaligrafi Arab & ornamen SVG (mawar, daun, mandala)',
+        code.indexOf('Aref+Ruqaa') >= 0 && code.indexOf('"Aref Ruqaa"') >= 0 && code.indexOf('llSvgRose(') >= 0 && code.indexOf('llSvgSprig(') >= 0 && code.indexOf('llSvgMandala(') >= 0);
 
   const a = code.indexOf('/* ============ BERITA LELAYU (KEMATIAN) ============');
   const b = code.indexOf('/* --- Rekam suara → teks --- */', a);
@@ -243,7 +245,7 @@ function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'b
   const kanvas = await gambarPosterLelayu(tersimpan);
   check('poster berukuran 1080x1440', kanvas.width === 1080 && kanvas.height === 1440);
   const px = (x, y) => kanvas.getContext('2d').getImageData(x, y, 1, 1).data;
-  const latar = px(6, 6);
+  const latar = px(760, 420);
   check('latar krem', latar[0] === 247 && latar[1] === 245 && latar[2] === 239);
   check('ada bilah hijau di bawah', px(540, 1432)[0] === 18 && px(540, 1432)[1] === 64);
   const tengahFoto = px(540, 500);

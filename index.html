@@ -15,7 +15,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:wght@600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:wght@600;700&family=Nunito:wght@600;700;800&family=Aref+Ruqaa:wght@400;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
 <style>
   :root{
     /* Palet "kekinian": hijau zamrud cerah + abu netral sejuk + aksen violet */
@@ -7631,53 +7631,89 @@ function llWrapText(ctx, text, maxWidth){
   if(baris) out.push(baris);
   return out.length ? out : [''];
 }
-function llGambarMandala(ctx, cx, cy, r, warna, alpha){
-  ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = warna; ctx.lineWidth = 1.6;
-  for(let ring = 0; ring < 3; ring++){
-    const rr = r * (0.40 + ring * 0.30);
-    ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
-    const petals = 14 + ring * 6;
-    for(let i = 0; i < petals; i++){
-      const a = (i / petals) * Math.PI * 2;
-      const px = cx + Math.cos(a) * rr * 0.9, py = cy + Math.sin(a) * rr * 0.9;
-      ctx.beginPath();
-      ctx.ellipse(px, py, rr * 0.17, rr * 0.075, a, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+/* ---- Ornamen poster: mandala garis, tangkai daun, & bunga mawar (SVG → gambar) ----
+   Bentuknya digambar sebagai SVG lalu dilukis ke kanvas supaya ornamennya
+   (mandala tipis di sudut, daun hijau sage, mawar pink & krem) mendekati
+   desain poster aslinya, bukan lingkaran polos. */
+const llArteCache = {};
+function llSvgUrl(svg){ return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
+function llMuatGambarSvg(kunci, svgSrc){
+  if(!llArteCache[kunci]){
+    llArteCache[kunci] = new Promise(resolve=>{
+      const im = new Image();
+      im.onload = ()=> resolve(im);
+      im.onerror = ()=> resolve(null);
+      im.src = svgSrc;
+    });
   }
-  ctx.restore();
+  return llArteCache[kunci];
 }
-function llGambarDaun(ctx, x, y, len, rot, warna, alpha){
-  ctx.save();
-  ctx.translate(x, y); ctx.rotate(rot); ctx.globalAlpha = alpha; ctx.fillStyle = warna;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.quadraticCurveTo(len * 0.45, -len * 0.42, len, 0);
-  ctx.quadraticCurveTo(len * 0.45, len * 0.42, 0, 0);
-  ctx.fill();
-  ctx.globalAlpha = alpha * 0.6; ctx.strokeStyle = '#EAF3EA'; ctx.lineWidth = Math.max(1.2, len * 0.02);
-  ctx.beginPath(); ctx.moveTo(len * 0.06, 0); ctx.lineTo(len * 0.9, 0); ctx.stroke();
-  ctx.restore();
-}
-function llGambarBunga(ctx, x, y, r, warna1, warna2){
-  ctx.save(); ctx.translate(x, y);
-  ctx.fillStyle = warna1; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = warna2; ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = warna1; ctx.beginPath(); ctx.arc(0, 0, r * 0.44, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = warna2; ctx.beginPath(); ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = Math.max(1.4, r * 0.07);
-  for(let ring = 1; ring <= 2; ring++){
-    const rr = r * ring / 3;
-    for(let i = 0; i < ring * 4; i++){
-      const a = (i / (ring * 4)) * Math.PI * 2 + ring * 0.6;
-      ctx.beginPath();
-      ctx.arc(Math.cos(a) * rr * 0.55, Math.sin(a) * rr * 0.55, rr * 0.45, a, a + Math.PI * 0.9);
-      ctx.stroke();
-    }
+function llSvgMandala(){
+  const P = (x)=> x.toFixed(1);
+  let s = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">';
+  [190,168,146,124,100,74].forEach((r,i)=>{
+    s += '<circle cx="200" cy="200" r="'+r+'" fill="none" stroke="#E5DDD1" stroke-width="'+(i%2?0.8:1.3)+'"/>';
+  });
+  for(let i=0;i<48;i++){
+    const a = i*7.5*Math.PI/180;
+    s += '<line x1="'+P(200+Math.cos(a)*146)+'" y1="'+P(200+Math.sin(a)*146)+'" x2="'+P(200+Math.cos(a)*168)+'" y2="'+P(200+Math.sin(a)*168)+'" stroke="#E5DDD1" stroke-width="0.9"/>';
+    s += '<circle cx="'+P(200+Math.cos(a)*186)+'" cy="'+P(200+Math.sin(a)*186)+'" r="1.7" fill="#E5DDD1"/>';
   }
-  ctx.restore();
+  for(let i=0;i<24;i++){
+    const a = i*15*Math.PI/180, x = 200+Math.cos(a)*124, y = 200+Math.sin(a)*124;
+    s += '<ellipse cx="'+P(x)+'" cy="'+P(y)+'" rx="13" ry="5" fill="none" stroke="#E5DDD1" stroke-width="0.9" transform="rotate('+(i*15)+' '+P(x)+' '+P(y)+')"/>';
+  }
+  for(let i=0;i<16;i++){
+    const a = i*22.5*Math.PI/180, x = 200+Math.cos(a)*96, y = 200+Math.sin(a)*96;
+    s += '<ellipse cx="'+P(x)+'" cy="'+P(y)+'" rx="16" ry="6" fill="none" stroke="#E5DDD1" stroke-width="1" transform="rotate('+(i*22.5)+' '+P(x)+' '+P(y)+')"/>';
+  }
+  for(let i=0;i<8;i++){
+    const a = i*45*Math.PI/180;
+    s += '<path d="M200 200 Q '+P(200+Math.cos(a-0.3)*70)+' '+P(200+Math.sin(a-0.3)*70)+' '+P(200+Math.cos(a)*92)+' '+P(200+Math.sin(a)*92)+' Q '+P(200+Math.cos(a+0.3)*70)+' '+P(200+Math.sin(a+0.3)*70)+' 200 200" fill="none" stroke="#E5DDD1" stroke-width="1"/>';
+  }
+  s += '<circle cx="200" cy="200" r="28" fill="none" stroke="#E5DDD1" stroke-width="1.2"/>';
+  s += '<circle cx="200" cy="200" r="10" fill="none" stroke="#E5DDD1" stroke-width="1"/>';
+  s += '</svg>';
+  return s;
 }
-/* Gambar foto bawaan (kalau belum ada foto yang diunggah): siluet di lingkaran */
+function llSvgSprig(warnaA, warnaB){
+  const daun = (x, y, rot, len, wid) =>
+    '<g transform="translate('+x+' '+y+') rotate('+rot+')">'
+    + '<path d="M0 0 C '+(len*0.35).toFixed(1)+' '+(-wid)+' '+(len*0.75).toFixed(1)+' '+(-wid*0.6).toFixed(1)+' '+len+' 0 C '+(len*0.75).toFixed(1)+' '+(wid*0.6).toFixed(1)+' '+(len*0.35).toFixed(1)+' '+wid+' 0 0 Z" fill="url(#lf)"/>'
+    + '<path d="M2 0 C '+(len*0.4).toFixed(1)+' '+(-wid*0.12).toFixed(1)+' '+(len*0.7).toFixed(1)+' '+(-wid*0.05).toFixed(1)+' '+(len*0.96).toFixed(1)+' 0" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.6"/>'
+    + '</g>';
+  let s = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220" viewBox="0 0 320 220">'
+    + '<defs><linearGradient id="lf" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" stop-color="'+warnaA+'"/><stop offset="1" stop-color="'+warnaB+'"/></linearGradient></defs>'
+    + '<path d="M8 212 C 90 170, 190 110, 312 18" fill="none" stroke="'+warnaB+'" stroke-width="4" stroke-linecap="round"/>';
+  [[40,194,-34,74,20],[78,174,-62,66,18],[92,164,4,80,22],[138,140,-50,70,19],[152,130,10,86,23],[200,102,-42,72,20],[214,93,14,82,22],[258,60,-30,66,18],[272,50,22,70,19]]
+    .forEach(t=>{ s += daun(t[0], t[1], t[2], t[3], t[4]); });
+  s += '</svg>';
+  return s;
+}
+function llSvgRose(atas, tengah, bawah, gelap){
+  const kelopak = 'M100 100 C 92 44, 128 16, 160 34 C 192 52, 186 104, 144 122 C 128 129, 110 118, 100 100 Z';
+  let s = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">'
+    + '<defs><radialGradient id="rp" cx="42%" cy="38%" r="72%">'
+    + '<stop offset="0" stop-color="'+atas+'"/><stop offset="0.62" stop-color="'+tengah+'"/><stop offset="1" stop-color="'+bawah+'"/>'
+    + '</radialGradient></defs><g fill="url(#rp)" stroke="'+gelap+'" stroke-width="1.2" stroke-opacity="0.45">';
+  const cincin = (jumlah, putar0, skala) => {
+    let g = '';
+    for(let i=0;i<jumlah;i++){
+      g += '<path d="'+kelopak+'" transform="translate(100 100) rotate('+(putar0+i*360/jumlah).toFixed(1)+') scale('+skala+') translate(-100 -100)"/>';
+    }
+    return g;
+  };
+  s += cincin(6, 0, 1);
+  s += cincin(5, 18, 0.72);
+  s += cincin(4, 40, 0.5);
+  s += '</g>';
+  s += '<circle cx="100" cy="100" r="13" fill="'+bawah+'" opacity="0.85"/>';
+  s += '<path d="M100 100 m-8 3 a8 8 0 1 1 3 6" fill="none" stroke="'+atas+'" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>';
+  s += '</svg>';
+  return s;
+}
+
 function llGambarSiluetPoster(ctx, cx, cy, r){
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
@@ -7710,26 +7746,6 @@ function llGambarFotoPoster(ctx, img, cx, cy, r){
   g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.28)');
   ctx.fillStyle = g; ctx.fillRect(cx - r, cy + r * 0.25, r * 2, r * 0.75);
   ctx.restore();
-  ctx.save(); ctx.strokeStyle = 'rgba(201,162,39,.7)'; ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-}
-function llHiasanFotoPoster(ctx, cx, cy, r){
-  for(let i = 0; i <= 10; i++){
-    const a = Math.PI * (0.14 + 0.72 * i / 10);
-    const x = cx + Math.cos(a) * r * 1.02, y = cy + Math.sin(a) * r * 1.02;
-    llGambarDaun(ctx, x, y, 82, a + Math.PI * 0.78, '#2F7D4F', 0.95);
-    llGambarDaun(ctx, x, y, 68, a + Math.PI * 0.22, '#3E9663', 0.9);
-  }
-  const bunga = [
-    [0, 58, '#E75480', '#F6A5BE'],
-    [-160, 44, '#F1DED6', '#FFF7F2'],
-    [160, 44, '#F1DED6', '#FFF7F2'],
-    [-84, 40, '#EE7F9F', '#F9C6D5'],
-    [84, 40, '#EE7F9F', '#F9C6D5']
-  ];
-  bunga.forEach(([dx, rr, c1, c2])=>{
-    llGambarBunga(ctx, cx + dx, cy + r * 1.0 + Math.abs(dx) * 0.07, rr, c1, c2);
-  });
 }
 function llSusunDaftar(ctx, sections, lebarKolom, ukuran){
   const judulFont = '700 ' + (ukuran + 3) + 'px Inter, Arial, sans-serif';
@@ -7765,28 +7781,51 @@ async function gambarPosterLelayu(rec){
   const ctx = canvas.getContext('2d');
   ctx.textBaseline = 'alphabetic';
 
-  // ---------- latar krem + ornamen sudut ----------
+  // ---------- ornamen (SVG → gambar): mandala & tangkai daun ----------
+  const [imgMandala, imgSprig, imgRosePink, imgRoseKrem] = await Promise.all([
+    llMuatGambarSvg('mandala', llSvgUrl(llSvgMandala())),
+    llMuatGambarSvg('sprig', llSvgUrl(llSvgSprig('#BBD5B9', '#5E9270'))),
+    llMuatGambarSvg('rosePink', llSvgUrl(llSvgRose('#FFE6EE', '#F6A6BC', '#DE6C8A', '#C04D6B'))),
+    llMuatGambarSvg('roseKrem', llSvgUrl(llSvgRose('#FFFCF7', '#F5E9DC', '#E3CDB5', '#C3A98E')))
+  ]);
   ctx.fillStyle = LL_KREM; ctx.fillRect(0, 0, W, H);
-  llGambarMandala(ctx, -30, -20, 320, '#CBD9CB', 0.5);
-  llGambarMandala(ctx, W + 30, -20, 320, '#CBD9CB', 0.5);
-  llGambarMandala(ctx, -80, H * 0.52, 300, '#CBD9CB', 0.4);
-  llGambarMandala(ctx, W + 80, H * 0.52, 300, '#CBD9CB', 0.4);
-  llGambarDaun(ctx, W - 210, 26, 190, -0.28, '#2F7D4F', 0.9);
-  llGambarDaun(ctx, W - 120, 20, 170, 0.28, '#3E9663', 0.85);
-  llGambarDaun(ctx, W - 40, 46, 150, -0.1, '#2F7D4F', 0.8);
-  llGambarDaun(ctx, -16, H - 70, 170, -0.65, '#2F7D4F', 0.85);
-  llGambarDaun(ctx, 20, H - 40, 150, -0.25, '#3E9663', 0.8);
-  llGambarDaun(ctx, W - 30, H - 46, 160, Math.PI + 0.25, '#3E9663', 0.85);
-  llGambarDaun(ctx, W - 150, H - 34, 150, Math.PI + 0.6, '#2F7D4F', 0.8);
+  const mandala = (x, y, size) => {
+    if(imgMandala) ctx.drawImage(imgMandala, x, y, size, size);
+  };
+  mandala(-150, -150, 540);
+  mandala(W - 390, -150, 540);
+  mandala(-200, H * 0.44, 470);
+  mandala(W - 270, H * 0.44, 470);
+  mandala(-170, H - 320, 430);
+  mandala(W - 260, H - 320, 430);
+  const sprig = (x, y, w, rot, balik, alpha) => {
+    if(!imgSprig) return;
+    ctx.save(); ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.translate(x, y); ctx.rotate(rot || 0);
+    if(balik) ctx.scale(-1, 1);
+    ctx.drawImage(imgSprig, 0, 0, w, w * 220 / 320);
+    ctx.restore();
+  };
+  sprig(W - 380, -54, 420, 0.18, false, 0.95);
+  sprig(W - 300, 40, 300, 0.62, true, 0.85);
+  sprig(-70, H - 210, 420, -0.32, false, 0.95);
+  sprig(220, H - 120, 300, -0.85, false, 0.8);
+  sprig(W + 60, H - 230, 420, -0.28, true, 0.95);
 
   // ---------- kaligrafi & judul ----------
   const ARAB = 'إِنَّا لِلَّهِ وَإِنَّا إِلَيْهِ رَاجِعُونَ';
-  let pxArab = 82;
-  const fontArab = px => '700 ' + px + 'px "Noto Naskh Arabic","Geeza Pro","Traditional Arabic",serif';
+  if(document.fonts && document.fonts.load){
+    try{
+      await document.fonts.load('700 90px "Aref Ruqaa"', ARAB);
+      await document.fonts.load('700 90px "Amiri"', ARAB);
+    }catch(e){}
+  }
+  let pxArab = 96;
+  const fontArab = px => '700 ' + px + 'px "Aref Ruqaa","Amiri","Noto Naskh Arabic","Geeza Pro","Traditional Arabic",serif';
   ctx.font = fontArab(pxArab);
-  while(ctx.measureText(ARAB).width > W - 170 && pxArab > 44){ pxArab -= 4; ctx.font = fontArab(pxArab); }
-  ctx.fillStyle = LL_HIJAU_TUA; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(ARAB, W / 2, 112);
+  while(ctx.measureText(ARAB).width > W - 150 && pxArab > 46){ pxArab -= 4; ctx.font = fontArab(pxArab); }
+  ctx.fillStyle = '#0E3A21'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(ARAB, W / 2, 118);
   ctx.textBaseline = 'alphabetic';
   const tulisTengah = (teks, y, px, gaya, warna, wrapW) => {
     ctx.font = gaya + ' ' + px + 'px Inter, Arial, sans-serif';
@@ -7799,7 +7838,7 @@ async function gambarPosterLelayu(rec){
   tulisTengah("Inna Lillahi Wa Inna Ilaihi Raji'un", 214, 42, '800', LL_HIJAU_TUA, W - 140);
   tulisTengah('Turut berduka cita atas wafatnya', 268, 31, '600', LL_TEKS, W - 200);
 
-  // ---------- foto (atau gambar bawaan) + hiasan bunga ----------
+  // ---------- foto (atau gambar bawaan) + karangan bunga mawar ----------
   const cx = W / 2, cy = 470, r = 185;
   let imgFoto = null;
   if(rec.foto){
@@ -7812,7 +7851,25 @@ async function gambarPosterLelayu(rec){
   }
   if(imgFoto) llGambarFotoPoster(ctx, imgFoto, cx, cy, r);
   else llGambarSiluetPoster(ctx, cx, cy, r);
-  llHiasanFotoPoster(ctx, cx, cy, r);
+  const yB = cy + r;
+  // tangkai daun di kiri-kanan & belakang mawar (menyerupai buket di desain asli)
+  sprig(cx - 336, yB - 82, 300, 0.42, false, 1);
+  sprig(cx + 336, yB - 82, 300, 0.42, true, 1);
+  sprig(cx - 210, yB - 86, 250, -0.08, false, 0.95);
+  sprig(cx + 210, yB - 86, 250, -0.08, true, 0.95);
+  const bungaDi = (img, x, y, size, rot) => {
+    if(!img) return;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0);
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  };
+  bungaDi(imgRoseKrem, cx - 190, yB - 26, 92, -0.2);
+  bungaDi(imgRoseKrem, cx + 190, yB - 26, 92, 0.2);
+  bungaDi(imgRosePink, cx - 268, yB - 56, 58, -0.5);
+  bungaDi(imgRosePink, cx + 268, yB - 56, 58, 0.5);
+  bungaDi(imgRosePink, cx - 98, yB + 4, 100, -0.28);
+  bungaDi(imgRosePink, cx + 98, yB + 4, 100, 0.26);
+  bungaDi(imgRosePink, cx, yB + 16, 140, 0);
 
   // ---------- nama ----------
   const nama = String(rec.nama || '').trim().toUpperCase() || '-';
