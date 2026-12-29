@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji berita lelayu</title>
+<style>
+  body{font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:16px;line-height:1.5;white-space:pre-wrap;background:#0F172A;color:#E2E8F0;}
+  .ok{color:#4ADE80;} .bad{color:#F87171;} .hdr{color:#93C5FD;font-weight:700;}
+  #scratch{position:absolute;left:-9999px;top:0;}
+</style>
+</head>
+<body>
+<div id="out">Menjalankan uji...</div>
+<div id="scratch">
+  <div id="sheet-lelayu"></div>
+  <div id="sheet-lelayu-preview"></div>
+  <div id="lelayu-form-title"></div>
+  <input id="ll-nama">
+  <select id="ll-jk"><option value="L">L</option><option value="P">P</option></select>
+  <input id="ll-umur">
+  <input id="ll-tgl-meninggal">
+  <input id="ll-jam-meninggal">
+  <input id="ll-tempat-meninggal">
+  <input id="ll-alamat-duka">
+  <input id="ll-tgl-pemakaman">
+  <input id="ll-jam-pemakaman">
+  <input id="ll-tempat-pemakaman">
+  <textarea id="ll-pasangan"></textarea>
+  <textarea id="ll-anak"></textarea>
+  <textarea id="ll-cucu"></textarea>
+  <textarea id="ll-berduka"></textarea>
+  <div id="ll-foto-preview"><img id="ll-foto-img" alt=""></div>
+  <button id="ll-foto-hapus"></button>
+  <div id="lelayu-poster-loading"></div>
+  <img id="lelayu-poster-img" alt="">
+  <div id="lelayu-letter-content"></div>
+  <div id="lelayu-list"></div>
+</div>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(t, cls){ lines.push(cls ? '<span class="'+cls+'">'+t+'</span>' : t); out.innerHTML = lines.join('\n'); }
+function check(label, ok){ log((ok ? 'PASS ' : 'GAGAL ') + label, ok ? 'ok' : 'bad'); }
+
+(async function(){
+  let code = '', html = '';
+  try{
+    const res = await fetch('index.html?raw=1&r=' + Date.now(), { cache:'reload' });
+    html = await res.text();
+    const OPEN = '<scr' + 'ipt>';
+    const CLOSE = '</scr' + 'ipt>';
+    const i = html.lastIndexOf(OPEN);
+    const j = html.indexOf(CLOSE, i);
+    code = html.slice(i + OPEN.length, j);
+    log('index.html: ' + html.length + ' karakter', 'hdr');
+  }catch(e){
+    log('GAGAL mengambil index.html: ' + e.message, 'bad');
+    return;
+  }
+  try{
+    new Function(code);
+    check('SINTAKS index.html OK', true);
+  }catch(e){
+    check('SINTAKS index.html OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Markup & pemasangan', 'hdr');
+  check('menu pengurus punya Berita Lelayu', html.indexOf("goto('lelayu')") >= 0 && html.indexOf('<b>Berita Lelayu</b>') >= 0);
+  check('layar, formulir & pratinjau ada', html.indexOf('id="view-lelayu"') >= 0 && html.indexOf('id="sheet-lelayu"') >= 0 && html.indexOf('id="sheet-lelayu-preview"') >= 0);
+  check('isian manual lengkap (nama, tanggal meninggal, pemakaman, keluarga, foto)',
+        html.indexOf('id="ll-nama"') >= 0 && html.indexOf('id="ll-tgl-meninggal"') >= 0 && html.indexOf('id="ll-tgl-pemakaman"') >= 0 &&
+        html.indexOf('id="ll-tempat-pemakaman"') >= 0 && html.indexOf('id="ll-pasangan"') >= 0 && html.indexOf('id="ll-anak"') >= 0 &&
+        html.indexOf('id="ll-cucu"') >= 0 && html.indexOf('id="ll-foto"') >= 0);
+  check('dua lampiran ditampilkan dalam satu pratinjau', html.indexOf('LAMPIRAN 1') >= 0 && html.indexOf('LAMPIRAN 2') >= 0 && html.indexOf('id="lelayu-letter-content"') >= 0);
+  check('tombol PDF, Word, gambar, WA, edit terpasang', html.indexOf('onclick="printLelayu()"') >= 0 && html.indexOf('onclick="downloadLelayuDOCX()"') >= 0 && html.indexOf('onclick="simpanGambarLelayu()"') >= 0 && html.indexOf('onclick="kirimLelayuWA()"') >= 0 && html.indexOf('onclick="editLelayuTerakhir()"') >= 0);
+  check('STATE lelayu & render ikut terpasang', /lelayu:\s*\[\]/.test(code) && code.indexOf('if(!Array.isArray(STATE.lelayu)) STATE.lelayu = []') >= 0 && code.indexOf("if(view==='lelayu') renderLelayuList();") >= 0);
+  check('tombol + di layar lelayu', code.indexOf("else if(currentView==='lelayu'){ fn = bukaLelayuForm") >= 0);
+  check('mesin Word bisa menaruh gambar lepas & pindah halaman', code.indexOf('Gambar lepas (mis. poster berita lelayu)') >= 0 && code.indexOf('page-break-before') >= 0);
+
+  const a = code.indexOf('/* ============ BERITA LELAYU (KEMATIAN) ============');
+  const b = code.indexOf('/* --- Rekam suara → teks --- */', a);
+  if(a < 0 || b < 0){ log('Bagian lelayu tidak ditemukan (a=' + a + ', b=' + b + ')', 'bad'); return; }
+  const blok = code.slice(a, b);
+  log('Bagian lelayu: ' + blok.length + ' karakter', 'hdr');
+
+  /* ---------- lingkungan tiruan ---------- */
+  let CURRENT_ROLE = 'admin';
+  const STATE = {
+    warga: [],
+    lelayu: [],
+    profil: {
+      namaSingkat: 'RT 01', kelurahan: 'Kepek', ketua: 'Sutarmo',
+      alamatSurat: 'JL. JAMBU. JERUK 001/01 KEPEK, WONOSARI, GUNUNGKIDUL 55813'
+    }
+  };
+  function escapeHTML(s){
+    s = (s===null || s===undefined) ? '' : String(s);
+    return s.replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function fmtTanggalIndo(date){
+    const hari=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
+    const bulan=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    return hari[date.getDay()]+', '+date.getDate()+' '+bulan[date.getMonth()]+' '+date.getFullYear();
+  }
+  function pasaranOf(date){
+    const names = ['Kliwon','Legi','Pahing','Pon','Wage'];
+    const epoch = Date.UTC(1970,0,1);
+    const d = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    const days = Math.round((d - epoch) / 86400000);
+    const idx = (((days - 1) % 5) + 5) % 5;
+    return names[idx];
+  }
+  function romanMonth(m){ return ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][m]; }
+  function toInputDate(date){
+    return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+  }
+  let urutId = 0; function uid(){ return 'll-' + (++urutId); }
+  let simpanCount = 0; function saveState(){ simpanCount++; }
+  let toastTerakhir = ''; function toast(m){ toastTerakhir = m; }
+  let errorTerakhir = ''; function errorToast(m){ errorTerakhir = m; }
+  let sheetDibuka = '', sheetDitutup = '';
+  function openSheet(id){ sheetDibuka = id; }
+  function closeSheet(id){ sheetDitutup = id; }
+  let jawabConfirm = true; function confirm(m){ return jawabConfirm; }
+  let waDibuka = ''; function openWA(u){ waDibuka = u; }
+  function docFileName(prefix, ext){ return prefix + '_RT01_2026-02-08.' + ext; }
+  let docxNama = '', docxIsi = '';
+  function downloadDocxFromHTML(n, h){ docxNama = n; docxIsi = h; }
+  function fileToDataUrl(file){ return Promise.resolve(''); }
+  function muatGambarKK(url){ return Promise.resolve({ width: 40, height: 40 }); }
+  function buildKopSuratOfficial(){ return '<div class="letter-kop">KOP RT 01 KEPEK</div>'; }
+  let unduhAndroid = true; function unduhLewatAndroid(){ return unduhAndroid; }
+
+  /* aset & mesin PDF tiruan */
+  const asetPeta = {};
+  function docDaftarkanAset(src, asset){
+    const kunci = String(src||'').slice(0,120);
+    if(!kunci || !asset || !asset.bytes) return false;
+    asetPeta[kunci] = asset;
+    return true;
+  }
+  function docAssetForSrc(src){
+    const s = String(src||'');
+    return asetPeta[s.slice(0,120)] || asetPeta[s] || null;
+  }
+  async function docSiapkanAset(){ return true; }
+  function docPastikanAset(){ return true; }
+  const PDF_PT = { W:595.28, H:841.89 };
+  const pdfLog = { pages:0, images:0, blocks:0, title:'', deliver:null, lastImage:null, blocksDari:0 };
+  function PdfDoc(){ this.current = { y: PDF_PT.MT }; pdfLog.pages = 1; this.images = []; }
+  PdfDoc.prototype.newPage = function(){ pdfLog.pages++; this.current = { y: PDF_PT.MT }; };
+  PdfDoc.prototype.drawImage = function(asset, x, yTop, w, h){
+    pdfLog.images++;
+    pdfLog.lastImage = { x, yTop, w, h, bytes: (asset && asset.bytes && asset.bytes.length) || 0, aspect: asset && asset.aspect };
+  };
+  PdfDoc.prototype.finish = function(title){ pdfLog.title = title; return new Uint8Array([37,80,68,70]); };
+  function pdfBlocksFromHTML(html){ pdfLog.blocksDari = html.length; return [{ type:'p', atoms:[{ t:'x' }] }]; }
+  function pdfRenderBlocks(doc, blocks){ pdfLog.blocks = blocks.length; }
+  function pdfDeliver(bytes, name, title){ pdfLog.deliver = { name, title, size: bytes.length }; return Promise.resolve('shared'); }
+
+  try{
+    eval(blok);
+    check('eval bagian lelayu OK', true);
+  }catch(e){
+    check('eval bagian lelayu OK (' + e.message + ')', false);
+    return;
+  }
+
+  log('', null);
+  log('== Nomor, sapaan, hari Jawa, keluarga berduka', 'hdr');
+  const thn = new Date().getFullYear();
+  const rom = romanMonth(new Date().getMonth());
+  const nomor1 = nomorLelayuOtomatis();
+  check('nomor lelayu otomatis urut 001 (' + nomor1 + ')', nomor1 === '001/LL-RT01/' + rom + '/' + thn);
+  check('sapaan mengikuti jenis kelamin', sebutanAlmarhum({ jenisKelamin:'L' }) === 'almarhum' && sebutanAlmarhum({ jenisKelamin:'P' }) === 'almarhumah');
+  const dMinggu = new Date('2026-02-08T00:00:00');
+  const dSenin = new Date('2026-02-09T00:00:00');
+  check('hari Jawa ikut tampil (Ahad/Senen + pasaran)', hariJawaLelayu(dMinggu) === 'Ahad ' + pasaranOf(dMinggu) && hariJawaLelayu(dSenin) === 'Senen ' + pasaranOf(dSenin));
+  const recUji = {
+    nama: 'Bilal Hermanto', jenisKelamin: 'L', umur: '65',
+    tanggalMeninggal: '2026-02-08', jamMeninggal: '19:45', tempatMeninggal: 'RS Wonosari',
+    alamatDuka: 'Jeruk 001/010, Kepek',
+    tanggalPemakaman: '2026-02-09', jamPemakaman: '14:00', tempatPemakaman: 'Makam Kepek II',
+    pasangan: 'Sri Hidayati', anakMenantu: 'Donny Summa - Melani (Anak I)\nLisa Summa - Giyarto (Anak II)',
+    cucu: 'Ardianata Rafli Summa', berduka: ''
+  };
+  const auto = daftarBerdukaLelayu(recUji);
+  check('keluarga berduka otomatis dari daftar di atas', auto[0] === 'Sri Hidayati (Istri)' && auto.some(x=> x.indexOf('Donny Summa') === 0) && auto.some(x=> x.indexOf('Ardianata') === 0));
+  check('keluarga berduka manual dipakai bila diisi', daftarBerdukaLelayu(Object.assign({}, recUji, { berduka: 'Nidah (Istri)\nHanum (Putri)' })).join('|') === 'Nidah (Istri)|Hanum (Putri)');
+
+  log('', null);
+  log('== Formulir & penyimpanan', 'hdr');
+  CURRENT_ROLE = 'warga'; sheetDibuka = '';
+  bukaLelayuForm();
+  check('warga biasa tidak bisa membuka formulir', sheetDibuka === '');
+  CURRENT_ROLE = 'admin';
+  bukaLelayuForm();
+  check('formulir terbuka dengan tanggal hari ini & alamat duka dari profil',
+        sheetDibuka === 'sheet-lelayu' && document.getElementById('ll-tgl-meninggal').value === toInputDate(new Date()) &&
+        document.getElementById('ll-alamat-duka').value === STATE.profil.alamatSurat);
+  document.getElementById('ll-nama').value = '';
+  simpanLelayu();
+  check('nama wajib diisi', STATE.lelayu.length === 0 && toastTerakhir.indexOf('nama') >= 0);
+  document.getElementById('ll-nama').value = recUji.nama;
+  document.getElementById('ll-tgl-meninggal').value = recUji.tanggalMeninggal;
+  document.getElementById('ll-tgl-pemakaman').value = '';
+  simpanLelayu();
+  check('tanggal pemakaman wajib diisi', STATE.lelayu.length === 0 && toastTerakhir.indexOf('pemakaman') >= 0);
+  document.getElementById('ll-jk').value = 'L';
+  document.getElementById('ll-umur').value = recUji.umur;
+  document.getElementById('ll-jam-meninggal').value = recUji.jamMeninggal;
+  document.getElementById('ll-tempat-meninggal').value = recUji.tempatMeninggal;
+  document.getElementById('ll-tgl-pemakaman').value = recUji.tanggalPemakaman;
+  document.getElementById('ll-jam-pemakaman').value = recUji.jamPemakaman;
+  document.getElementById('ll-tempat-pemakaman').value = recUji.tempatPemakaman;
+  document.getElementById('ll-pasangan').value = recUji.pasangan;
+  document.getElementById('ll-anak').value = recUji.anakMenantu;
+  document.getElementById('ll-cucu').value = recUji.cucu;
+  document.getElementById('ll-berduka').value = '';
+  simpanLelayu();
+  const tersimpan = STATE.lelayu[0];
+  check('satu isian tersimpan sebagai satu data', STATE.lelayu.length === 1 && tersimpan.nama === 'Bilal Hermanto' && tersimpan.tempatPemakaman === 'Makam Kepek II');
+  check('nomor & pengantar tersimpan', tersimpan.nomor === nomor1 && !!tersimpan.tgl && simpanCount >= 1);
+  check('formulir ditutup, pratinjau 2 lampiran dibuka', sheetDitutup === 'sheet-lelayu' && sheetDibuka === 'sheet-lelayu-preview');
+
+  log('', null);
+  log('== Lampiran 2: surat Pawartos Lelayu ke kelurahan', 'hdr');
+  const surat = document.getElementById('lelayu-letter-content').innerHTML;
+  check('berkop RT & berjudul PAWARTOS LELAYU', surat.indexOf('KOP RT 01 KEPEK') >= 0 && surat.indexOf('PAWARTOS LELAYU') >= 0);
+  check('ditujukan ke kelurahan', surat.indexOf('Kepala Kelurahan Kepek') >= 0 && surat.indexOf('Nomor: ' + nomor1) >= 0);
+  check('memuat nama, usia, & hari/tanggal meninggal', surat.indexOf('Bilal Hermanto') >= 0 && surat.indexOf('65 taun') >= 0 && surat.indexOf('Minggu, 8 Februari 2026') >= 0 && surat.indexOf('19.45 WIB') >= 0);
+  check('memuat hari Jawa (Ahad/Senen + pasaran)', surat.indexOf(hariJawaLelayu(dMinggu)) >= 0 && surat.indexOf('Senen') >= 0);
+  check('memuat pemakaman & alamat duka', surat.indexOf('Makam Kepek II') >= 0 && surat.indexOf('Senin, 9 Februari 2026') >= 0 && surat.indexOf('14.00 WIB') >= 0 && surat.indexOf('Jeruk 001/010, Kepek') >= 0);
+  check('memuat daftar keluarga berduka bernomor', surat.indexOf('1. Sri Hidayati (Istri)') >= 0 && surat.indexOf('2. Donny Summa - Melani (Anak I) (Anak/Menantu)') >= 0);
+  check('ditandatangani keluarga & Ketua RT', surat.indexOf('Keluarga almarhum') >= 0 && surat.indexOf('Ketua RT 01') >= 0 && surat.indexOf('Sutarmo') >= 0);
+
+  log('', null);
+  log('== Lampiran 1: poster berita lelayu', 'hdr');
+  const kanvas = await gambarPosterLelayu(tersimpan);
+  check('poster berukuran 1080x1440', kanvas.width === 1080 && kanvas.height === 1440);
+  const px = (x, y) => kanvas.getContext('2d').getImageData(x, y, 1, 1).data;
+  const latar = px(6, 6);
+  check('latar krem', latar[0] === 247 && latar[1] === 245 && latar[2] === 239);
+  check('ada bilah hijau di bawah', px(540, 1432)[0] === 18 && px(540, 1432)[1] === 64);
+  const tengahFoto = px(540, 500);
+  check('gambar foto bawaan (siluet) muncul bila belum ada foto', !(tengahFoto[0] === 247 && tengahFoto[1] === 245 && tengahFoto[2] === 239));
+  const cFoto = document.createElement('canvas');
+  cFoto.width = 40; cFoto.height = 40;
+  const xf = cFoto.getContext('2d'); xf.fillStyle = '#D02020'; xf.fillRect(0, 0, 40, 40);
+  const pngMerah = cFoto.toDataURL('image/png');
+  const kanvasFoto = await gambarPosterLelayu(Object.assign({}, tersimpan, { foto: pngMerah }));
+  const pxFoto = kanvasFoto.getContext('2d').getImageData(540, 500, 1, 1).data;
+  check('foto yang diunggah menggantikan gambar bawaan', pxFoto[0] > 150 && pxFoto[1] < 110 && pxFoto[2] < 110);
+  const posterUrl = kanvas.toDataURL('image/jpeg', 0.92);
+  check('poster bisa dijadikan gambar JPEG', posterUrl.indexOf('data:image/jpeg') === 0 && posterUrl.length > 20000);
+
+  // tunggu poster di pratinjau siap
+  const imgPoster = document.getElementById('lelayu-poster-img');
+  for(let i = 0; i < 60 && !(imgPoster.getAttribute('src') || '').startsWith('data:image/jpeg'); i++){
+    await new Promise(r=> setTimeout(r, 50));
+  }
+  check('poster tampil di pratinjau', (imgPoster.getAttribute('src') || '').indexOf('data:image/jpeg') === 0 && imgPoster.style.display === 'block');
+  check('tulisan "Menyiapkan poster" hilang setelah siap', document.getElementById('lelayu-poster-loading').style.display === 'none');
+
+  log('', null);
+  log('== Ekspor: PDF 2 lampiran, Word, gambar, WA', 'hdr');
+  await printLelayu();
+  check('PDF berisi 2 halaman (poster + surat)', pdfLog.pages === 2 && pdfLog.blocks >= 1 && pdfLog.blocksDari > 500);
+  check('poster masuk sebagai gambar halaman 1, pas di kertas A4', pdfLog.images === 1 && pdfLog.lastImage.bytes > 10000 &&
+        pdfLog.lastImage.w <= PDF_PT.W && pdfLog.lastImage.h <= PDF_PT.H && Math.abs(pdfLog.lastImage.w / pdfLog.lastImage.h - 0.75) < 0.01);
+  check('nama berkas & judul PDF benar', pdfLog.title === 'Berita Lelayu' && /^Berita_Lelayu_.*\.pdf$/.test(pdfLog.deliver.name));
+
+  docxNama = ''; docxIsi = '';
+  await downloadLelayuDOCX();
+  check('Word berisi poster + surat (pindah halaman)', /^Berita_Lelayu_.*\.docx$/.test(docxNama) && docxIsi.indexOf('<img src="data:image/jpeg') === 0 && docxIsi.indexOf('page-break-before:always') >= 0 && docxIsi.indexOf('PAWARTOS LELAYU') >= 0);
+
+  const wa = buildLelayuWA(tersimpan);
+  check('teks WA memuat judul, nama, meninggal, pemakaman, keluarga',
+        wa.indexOf('BERITA LELAYU RT 01') >= 0 && wa.indexOf('*BILAL HERMANTO* (usia 65 tahun)') >= 0 &&
+        wa.indexOf('Minggu, 8 Februari 2026 pukul 19.45 WIB di RS Wonosari') >= 0 &&
+        wa.indexOf('Hari Senin, 9 Februari 2026 pukul 14.00 WIB') >= 0 && wa.indexOf('Makam Kepek II') >= 0 &&
+        wa.indexOf('TURUT BERDUKACITA') >= 0 && wa.indexOf('Sri Hidayati') >= 0);
+  waDibuka = ''; kirimLelayuWA();
+  check('tombol WA membuka wa.me dengan teks lelayu', waDibuka.indexOf('https://wa.me/?text=') === 0 && decodeURIComponent(waDibuka.split('text=')[1]).indexOf('BERITA LELAYU') >= 0);
+
+  const fetchAsli = window.fetch;
+  let canShareAsli = navigator.canShare;
+  try{ Object.defineProperty(navigator, 'canShare', { value: ()=>false, configurable: true }); }catch(e){}
+  window.fetch = async ()=>({ blob: async ()=> new Blob(['x'], { type:'image/jpeg' }) });
+  toastTerakhir = '';
+  await simpanGambarLelayu();
+  check('poster bisa disimpan sebagai gambar', toastTerakhir.indexOf('Poster tersimpan') >= 0);
+  window.fetch = fetchAsli;
+  try{ if(canShareAsli !== undefined) Object.defineProperty(navigator, 'canShare', { value: canShareAsli, configurable: true }); }catch(e){}
+
+  log('', null);
+  log('== Edit, riwayat & hapus', 'hdr');
+  bukaLelayuForm(tersimpan.id);
+  check('formulir edit terisi data lama', document.getElementById('ll-nama').value === 'Bilal Hermanto' && document.getElementById('ll-tempat-pemakaman').value === 'Makam Kepek II');
+  document.getElementById('ll-nama').value = 'Bilal Hermanto (uji edit)';
+  simpanLelayu();
+  check('edit memperbarui data yang sama (tidak menduplikat)', STATE.lelayu.length === 1 && STATE.lelayu[0].nama === 'Bilal Hermanto (uji edit)');
+  renderLelayuList();
+  check('riwayat menampilkan kartu lelayu', document.getElementById('lelayu-list').innerHTML.indexOf('Bilal Hermanto (uji edit)') >= 0 && document.getElementById('lelayu-list').innerHTML.indexOf('8 Februari 2026') >= 0);
+  jawabConfirm = true;
+  hapusLelayu(tersimpan.id);
+  check('hapus lelayu berjalan', STATE.lelayu.length === 0 && document.getElementById('lelayu-list').innerHTML.indexOf('Belum ada berita lelayu') >= 0);
+
+  log('', null);
+  log('SELESAI', 'hdr');
+})();
+</script>
+</body>
+</html>

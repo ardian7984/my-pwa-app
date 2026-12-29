@@ -99,6 +99,21 @@ dengan mesin sendiri dan tetap tanpa server):
 Notulen bisa dicetak/PDF dengan kop surat RT, disalin sebagai teks, diunduh
 sebagai Word (.docx), atau dikirim ke WhatsApp.
 
+**Berita Lelayu (kematian)** — menu pengurus ⋯ → Berita Lelayu. Satu kali
+mengisi formulir (nama, jenis kelamin, usia, hari & tanggal meninggal dunia,
+jam, tempat, alamat duka, hari & tanggal pemakaman, jam, tempat pemakaman,
+istri/suami, anak & menantu, cucu-cucu, keluarga yang berduka, dan foto
+almarhum/ah yang menggantikan gambar foto bawaan) langsung menghasilkan **dua
+lampiran** sekaligus:
+1. **Poster berita lelayu** — desain hijau-krem dengan kaligrafi, foto bulat
+   berhias bunga, nama besar, hari & tanggal meninggal dunia, doa, tempat &
+   waktu pemakaman, dan daftar keluarga. Bisa disimpan sebagai gambar.
+2. **Surat resmi "Pawartos Lelayu"** ke kelurahan — berkop RT, berisi data
+   yang sama (ditulis manual di formulir) dengan tata letak senada.
+
+Keduanya tercetak dalam satu PDF (2 halaman), bisa diunduh Word, atau dikirim
+ke WhatsApp sebagai teks siap kirim.
+
 ## PDF, Word, dan WhatsApp (surat, undangan, pengumuman, notulen)
 
 Setiap dokumen punya tombol yang sama:
