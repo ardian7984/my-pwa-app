@@ -7806,8 +7806,7 @@ async function gambarPosterLelayu(rec){
     ctx.drawImage(imgSprig, 0, 0, w, w * 220 / 320);
     ctx.restore();
   };
-  sprig(W - 380, -54, 420, 0.18, false, 0.95);
-  sprig(W - 300, 40, 300, 0.62, true, 0.85);
+  sprig(W - 250, -90, 300, 0.55, false, 0.95);
   sprig(-70, H - 210, 420, -0.32, false, 0.95);
   sprig(220, H - 120, 300, -0.85, false, 0.8);
   sprig(W + 60, H - 230, 420, -0.28, true, 0.95);
@@ -7823,9 +7822,9 @@ async function gambarPosterLelayu(rec){
   let pxArab = 96;
   const fontArab = px => '700 ' + px + 'px "Aref Ruqaa","Amiri","Noto Naskh Arabic","Geeza Pro","Traditional Arabic",serif';
   ctx.font = fontArab(pxArab);
-  while(ctx.measureText(ARAB).width > W - 150 && pxArab > 46){ pxArab -= 4; ctx.font = fontArab(pxArab); }
+  while(ctx.measureText(ARAB).width > W - 360 && pxArab > 46){ pxArab -= 4; ctx.font = fontArab(pxArab); }
   ctx.fillStyle = '#0E3A21'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(ARAB, W / 2, 118);
+  ctx.fillText(ARAB, W / 2, 112);
   ctx.textBaseline = 'alphabetic';
   const tulisTengah = (teks, y, px, gaya, warna, wrapW) => {
     ctx.font = gaya + ' ' + px + 'px Inter, Arial, sans-serif';
@@ -7835,11 +7834,11 @@ async function gambarPosterLelayu(rec){
     baris.forEach((b, i)=> ctx.fillText(b, W / 2, y + i * lh));
     return y + (baris.length - 1) * lh + Math.round(px * 1.32);
   };
-  tulisTengah("Inna Lillahi Wa Inna Ilaihi Raji'un", 214, 42, '800', LL_HIJAU_TUA, W - 140);
-  tulisTengah('Turut berduka cita atas wafatnya', 268, 31, '600', LL_TEKS, W - 200);
+  tulisTengah("Inna Lillahi Wa Inna Ilaihi Raji'un", 242, 42, '800', LL_HIJAU_TUA, W - 140);
+  tulisTengah('Turut berduka cita atas wafatnya', 292, 30, '600', LL_TEKS, W - 200);
 
   // ---------- foto (atau gambar bawaan) + karangan bunga mawar ----------
-  const cx = W / 2, cy = 470, r = 185;
+  const cx = W / 2, cy = 478, r = 172;
   let imgFoto = null;
   if(rec.foto){
     imgFoto = await new Promise(resolve=>{
@@ -7852,39 +7851,39 @@ async function gambarPosterLelayu(rec){
   if(imgFoto) llGambarFotoPoster(ctx, imgFoto, cx, cy, r);
   else llGambarSiluetPoster(ctx, cx, cy, r);
   const yB = cy + r;
-  // tangkai daun di kiri-kanan & belakang mawar (menyerupai buket di desain asli)
-  sprig(cx - 336, yB - 82, 300, 0.42, false, 1);
-  sprig(cx + 336, yB - 82, 300, 0.42, true, 1);
-  sprig(cx - 210, yB - 86, 250, -0.08, false, 0.95);
-  sprig(cx + 210, yB - 86, 250, -0.08, true, 0.95);
+  // tangkai daun fan di kiri-kanan belakang mawar (menyerupai buket di desain asli)
+  sprig(cx - 70, yB - 110, 300, 0, true, 1);
+  sprig(cx + 70, yB - 110, 300, 0, false, 1);
+  sprig(cx - 40, yB - 150, 220, 0, true, 0.92);
+  sprig(cx + 40, yB - 150, 220, 0, false, 0.92);
   const bungaDi = (img, x, y, size, rot) => {
     if(!img) return;
     ctx.save(); ctx.translate(x, y); ctx.rotate(rot || 0);
     ctx.drawImage(img, -size / 2, -size / 2, size, size);
     ctx.restore();
   };
-  bungaDi(imgRoseKrem, cx - 190, yB - 26, 92, -0.2);
-  bungaDi(imgRoseKrem, cx + 190, yB - 26, 92, 0.2);
-  bungaDi(imgRosePink, cx - 268, yB - 56, 58, -0.5);
-  bungaDi(imgRosePink, cx + 268, yB - 56, 58, 0.5);
-  bungaDi(imgRosePink, cx - 98, yB + 4, 100, -0.28);
-  bungaDi(imgRosePink, cx + 98, yB + 4, 100, 0.26);
-  bungaDi(imgRosePink, cx, yB + 16, 140, 0);
+  bungaDi(imgRoseKrem, cx - 178, yB - 34, 86, -0.2);
+  bungaDi(imgRoseKrem, cx + 178, yB - 34, 86, 0.2);
+  bungaDi(imgRosePink, cx - 252, yB - 66, 54, -0.5);
+  bungaDi(imgRosePink, cx + 252, yB - 66, 54, 0.5);
+  bungaDi(imgRosePink, cx - 92, yB - 4, 94, -0.28);
+  bungaDi(imgRosePink, cx + 92, yB - 4, 94, 0.26);
+  bungaDi(imgRosePink, cx, yB + 10, 128, 0);
 
   // ---------- nama ----------
   const nama = String(rec.nama || '').trim().toUpperCase() || '-';
-  let pxNama = 72;
+  let pxNama = 70;
   ctx.font = '800 ' + pxNama + 'px Inter, Arial, sans-serif';
   while(ctx.measureText(nama).width > W - 140 && pxNama > 34){ pxNama -= 4; ctx.font = '800 ' + pxNama + 'px Inter, Arial, sans-serif'; }
   ctx.fillStyle = LL_HIJAU_TUA; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(nama, W / 2, 798);
+  ctx.fillText(nama, W / 2, 778);
 
   // ---------- hari, tanggal meninggal, doa, pemakaman ----------
   const tglM = tanggalLelayuLokal(rec.tanggalMeninggal);
   const tglP = tanggalLelayuLokal(rec.tanggalPemakaman);
   const jamM = jamTitikLelayu(rec.jamMeninggal);
   const jamP = jamTitikLelayu(rec.jamPemakaman);
-  let y = 836;
+  let y = 816;
   const teksMati = tglM
     ? ('Meninggal dunia pada hari ' + fmtTanggalIndo(tglM)
         + (jamM ? ' pukul ' + jamM + ' WIB' : '')
